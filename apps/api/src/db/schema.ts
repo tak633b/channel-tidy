@@ -95,6 +95,15 @@ export const recentVideos = sqliteTable(
 	(t) => [index("idx_recent_videos_channel").on(t.channelId, t.position)],
 );
 
+export const translations = sqliteTable("translations", {
+	textHash: text("text_hash").primaryKey(),
+	sourceLang: text("source_lang").notNull(),
+	targetLang: text("target_lang").notNull(),
+	sourceText: text("source_text").notNull(),
+	translatedText: text("translated_text").notNull(),
+	createdAt: integer("created_at").notNull(),
+});
+
 export const quotaLog = sqliteTable(
 	"quota_log",
 	{
@@ -115,6 +124,7 @@ export const schema = {
 	channels,
 	subscriptions,
 	recentVideos,
+	translations,
 	quotaLog,
 } as const;
 

@@ -52,3 +52,11 @@ export interface RefreshResult {
 	skipped?: number;
 	reason?: string;
 }
+
+export interface TranslateResult {
+	ok: boolean;
+	translated: number;
+	failed: number;
+	skipped: number;
+	reason?: string;
+}
