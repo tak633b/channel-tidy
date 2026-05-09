@@ -95,6 +95,39 @@ export const recentVideos = sqliteTable(
 	(t) => [index("idx_recent_videos_channel").on(t.channelId, t.position)],
 );
 
+export const watchHistory = sqliteTable(
+	"watch_history",
+	{
+		id: integer("id").primaryKey({ autoIncrement: true }),
+		userId: text("user_id")
+			.notNull()
+			.references(() => users.id, { onDelete: "cascade" }),
+		videoId: text("video_id").notNull(),
+		channelId: text("channel_id"),
+		watchedAt: integer("watched_at").notNull(),
+		source: text("source").notNull(),
+	},
+	(t) => [
+		index("idx_watch_history_user_time").on(t.userId, t.watchedAt),
+		index("idx_watch_history_user_channel").on(t.userId, t.channelId),
+	],
+);
+
+export const channelWatchStats = sqliteTable(
+	"channel_watch_stats",
+	{
+		userId: text("user_id")
+			.notNull()
+			.references(() => users.id, { onDelete: "cascade" }),
+		channelId: text("channel_id").notNull(),
+		lastWatchedAt: integer("last_watched_at"),
+		watchCountTotal: integer("watch_count_total").notNull(),
+		watchCount30d: integer("watch_count_30d").notNull(),
+		watchCount90d: integer("watch_count_90d").notNull(),
+	},
+	(t) => [primaryKey({ columns: [t.userId, t.channelId] })],
+);
+
 export const translations = sqliteTable("translations", {
 	textHash: text("text_hash").primaryKey(),
 	sourceLang: text("source_lang").notNull(),
@@ -124,6 +157,8 @@ export const schema = {
 	channels,
 	subscriptions,
 	recentVideos,
+	watchHistory,
+	channelWatchStats,
 	translations,
 	quotaLog,
 } as const;

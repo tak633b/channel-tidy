@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { ChannelTile } from "../components/ChannelTile";
 import {
 	type ChannelWithVideos,
@@ -233,6 +233,12 @@ export default function Channels() {
 					/>
 					原文表示
 				</label>
+				<Link
+					to="/import"
+					className="px-3 py-2 bg-zinc-800 hover:bg-zinc-700 text-sm rounded text-zinc-200"
+				>
+					視聴履歴インポート
+				</Link>
 
 				<div className="ml-auto flex items-center gap-2">
 					<input

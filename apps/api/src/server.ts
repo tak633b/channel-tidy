@@ -3,6 +3,7 @@ import express, { type Request, type Response } from "express";
 import { env } from "./lib/env";
 import { sessionMiddleware } from "./lib/session";
 import { authRouter } from "./routes/auth";
+import { importRouter } from "./routes/import";
 import { meRouter } from "./routes/me";
 import { subscriptionsRouter } from "./routes/subscriptions";
 
@@ -24,6 +25,7 @@ app.get("/healthz", (_req: Request, res: Response) => {
 app.use("/auth", authRouter);
 app.use("/api/me", meRouter);
 app.use("/api/me/subscriptions", subscriptionsRouter);
+app.use("/api/import", importRouter);
 
 const port = env.PORT_API;
 app.listen(port, () => {

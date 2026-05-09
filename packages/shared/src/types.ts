@@ -39,6 +39,10 @@ export interface ChannelWithVideos {
 	lastSyncedAt: number | null;
 	subscribedAt: number | null;
 	recentVideos: RecentVideo[];
+	lastWatchedAt: number | null;
+	watchCountTotal: number | null;
+	watchCount30d: number | null;
+	watchCount90d: number | null;
 }
 
 export interface SyncResult {
@@ -59,4 +63,14 @@ export interface TranslateResult {
 	failed: number;
 	skipped: number;
 	reason?: string;
+}
+
+export interface TakeoutImportResult {
+	ok: boolean;
+	imported: number;
+	totalRows: number;
+	skipped: number;
+	resolved: number;
+	unresolved: number;
+	channelsWithStats?: number;
 }

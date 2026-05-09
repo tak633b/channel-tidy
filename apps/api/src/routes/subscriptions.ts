@@ -2,7 +2,12 @@ import { and, eq, inArray, isNotNull } from "drizzle-orm";
 import { Router } from "express";
 import { google } from "googleapis";
 import { db } from "../db/client";
-import { channels, recentVideos, subscriptions } from "../db/schema";
+import {
+	channels,
+	channelWatchStats,
+	recentVideos,
+	subscriptions,
+} from "../db/schema";
 import { detectLanguage, runWithConcurrency } from "../lib/lang";
 import { type AuthedRequest, requireAuth } from "../lib/session";
 import { translate } from "../lib/translate";
@@ -59,15 +64,43 @@ subscriptionsRouter.get("/", requireAuth, (req: AuthedRequest, res) => {
 		list.sort((a, b) => a.position - b.position);
 	}
 
-	const result = rows.map((r) => ({
-		...r,
-		recentVideos: (videosByChannel.get(r.channelId) ?? []).map((v) => ({
-			id: v.id,
-			title: v.title,
-			thumbnailUrl: v.thumbnailUrl,
-			publishedAt: v.publishedAt,
-		})),
-	}));
+	const watchStats =
+		channelIds.length > 0
+			? db
+					.select({
+						channelId: channelWatchStats.channelId,
+						lastWatchedAt: channelWatchStats.lastWatchedAt,
+						watchCountTotal: channelWatchStats.watchCountTotal,
+						watchCount30d: channelWatchStats.watchCount30d,
+						watchCount90d: channelWatchStats.watchCount90d,
+					})
+					.from(channelWatchStats)
+					.where(
+						and(
+							eq(channelWatchStats.userId, userId),
+							inArray(channelWatchStats.channelId, channelIds),
+						),
+					)
+					.all()
+			: [];
+	const watchStatsByChannel = new Map(watchStats.map((s) => [s.channelId, s]));
+
+	const result = rows.map((r) => {
+		const stat = watchStatsByChannel.get(r.channelId);
+		return {
+			...r,
+			recentVideos: (videosByChannel.get(r.channelId) ?? []).map((v) => ({
+				id: v.id,
+				title: v.title,
+				thumbnailUrl: v.thumbnailUrl,
+				publishedAt: v.publishedAt,
+			})),
+			lastWatchedAt: stat?.lastWatchedAt ?? null,
+			watchCountTotal: stat?.watchCountTotal ?? null,
+			watchCount30d: stat?.watchCount30d ?? null,
+			watchCount90d: stat?.watchCount90d ?? null,
+		};
+	});
 	res.json({ subscriptions: result });
 });
 
