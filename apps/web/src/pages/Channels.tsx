@@ -234,6 +234,12 @@ export default function Channels() {
 					原文表示
 				</label>
 				<Link
+					to="/suggestions"
+					className="px-3 py-2 bg-amber-900/40 hover:bg-amber-900/60 text-sm rounded text-amber-200"
+				>
+					解除候補
+				</Link>
+				<Link
 					to="/import"
 					className="px-3 py-2 bg-zinc-800 hover:bg-zinc-700 text-sm rounded text-zinc-200"
 				>

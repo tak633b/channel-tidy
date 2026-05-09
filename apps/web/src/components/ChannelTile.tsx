@@ -4,9 +4,20 @@ import { formatCount, formatRelative } from "../lib/format";
 interface ChannelTileProps {
 	channel: ChannelWithVideos;
 	showOriginal: boolean;
+	score?: number;
+	reasons?: string[];
+	onDismiss?: () => void;
+	dismissLabel?: string;
 }
 
-export function ChannelTile({ channel, showOriginal }: ChannelTileProps) {
+export function ChannelTile({
+	channel,
+	showOriginal,
+	score,
+	reasons,
+	onDismiss,
+	dismissLabel,
+}: ChannelTileProps) {
 	const useTranslation =
 		!showOriginal &&
 		channel.descriptionLang === "en" &&
@@ -62,6 +73,14 @@ export function ChannelTile({ channel, showOriginal }: ChannelTileProps) {
 						<p className="text-xs text-emerald-500/80">{watchInfo}</p>
 					)}
 				</div>
+				{typeof score === "number" && (
+					<span
+						className="text-[10px] px-2 py-1 rounded bg-amber-900/40 text-amber-300"
+						title="score: 1.0 = 解除推奨度最大"
+					>
+						{score.toFixed(2)}
+					</span>
+				)}
 			</header>
 
 			{description && (
@@ -102,6 +121,30 @@ export function ChannelTile({ channel, showOriginal }: ChannelTileProps) {
 						/>
 					))}
 				</div>
+			)}
+
+			{(reasons?.length || onDismiss) && (
+				<footer className="mt-3 pt-3 border-t border-zinc-800 flex items-center justify-between gap-2">
+					<div className="flex flex-wrap gap-1">
+						{reasons?.map((r) => (
+							<span
+								key={r}
+								className="text-[10px] px-2 py-0.5 rounded bg-zinc-800 text-zinc-300"
+							>
+								{r}
+							</span>
+						))}
+					</div>
+					{onDismiss && (
+						<button
+							type="button"
+							onClick={onDismiss}
+							className="px-2 py-1 text-xs bg-zinc-800 hover:bg-zinc-700 rounded text-zinc-300"
+						>
+							{dismissLabel ?? "残す"}
+						</button>
+					)}
+				</footer>
 			)}
 		</article>
 	);
