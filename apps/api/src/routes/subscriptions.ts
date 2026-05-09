@@ -309,13 +309,23 @@ subscriptionsRouter.post(
 			const client = await getClientForUser(userId);
 			const yt = google.youtube({ version: "v3", auth: client });
 			let updated = 0;
+			const failed: Array<{ channelId: string; error: string }> = [];
 			for (const target of targets) {
 				if (!target.uploadsPlaylistId) continue;
-				const apiRes = await yt.playlistItems.list({
-					part: ["snippet"],
-					playlistId: target.uploadsPlaylistId,
-					maxResults: 5,
-				});
+				const apiRes = await yt.playlistItems
+					.list({
+						part: ["snippet"],
+						playlistId: target.uploadsPlaylistId,
+						maxResults: 5,
+					})
+					.catch((err: unknown) => {
+						failed.push({
+							channelId: target.id,
+							error: err instanceof Error ? err.message : String(err),
+						});
+						return null;
+					});
+				if (!apiRes) continue;
 				recordQuota(userId, "playlistItems.list", 1);
 
 				db.delete(recentVideos)
@@ -375,7 +385,13 @@ subscriptionsRouter.post(
 				}
 				updated++;
 			}
-			res.json({ ok: true, updated, skipped: rows.length - targets.length });
+			res.json({
+				ok: true,
+				updated,
+				skipped: rows.length - targets.length,
+				failed: failed.length,
+				failures: failed.slice(0, 10),
+			});
 		} catch (err) {
 			const msg = err instanceof Error ? err.message : String(err);
 			res
