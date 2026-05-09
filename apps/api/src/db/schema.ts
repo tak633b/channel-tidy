@@ -80,6 +80,21 @@ export const subscriptions = sqliteTable(
 	],
 );
 
+export const recentVideos = sqliteTable(
+	"recent_videos",
+	{
+		id: text("id").primaryKey(),
+		channelId: text("channel_id")
+			.notNull()
+			.references(() => channels.id, { onDelete: "cascade" }),
+		title: text("title").notNull(),
+		thumbnailUrl: text("thumbnail_url"),
+		publishedAt: integer("published_at"),
+		position: integer("position").notNull(),
+	},
+	(t) => [index("idx_recent_videos_channel").on(t.channelId, t.position)],
+);
+
 export const quotaLog = sqliteTable(
 	"quota_log",
 	{
@@ -99,6 +114,7 @@ export const schema = {
 	sessions,
 	channels,
 	subscriptions,
+	recentVideos,
 	quotaLog,
 } as const;
 

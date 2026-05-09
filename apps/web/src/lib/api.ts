@@ -5,21 +5,42 @@ export interface MeResponse {
 	pictureUrl: string | null;
 }
 
-export interface SubscriptionRow {
-	channelId: string;
-	subscribedAt: number | null;
-	lastSyncedAt: number;
+export interface RecentVideo {
+	id: string;
 	title: string;
 	thumbnailUrl: string | null;
+	publishedAt: number | null;
+}
+
+export interface ChannelWithVideos {
+	channelId: string;
+	title: string;
+	description: string | null;
+	descriptionLang: string | null;
+	descriptionJa: string | null;
+	thumbnailUrl: string | null;
+	lastVideoAt: number | null;
+	videoCount: number | null;
+	subscriberCount: number | null;
+	lastSyncedAt: number | null;
+	subscribedAt: number | null;
+	recentVideos: RecentVideo[];
 }
 
 export interface SubscriptionsResponse {
-	subscriptions: SubscriptionRow[];
+	subscriptions: ChannelWithVideos[];
 }
 
 export interface SyncResponse {
 	ok: boolean;
 	imported: number;
+}
+
+export interface RefreshResponse {
+	ok: boolean;
+	updated: number;
+	skipped?: number;
+	reason?: string;
 }
 
 async function jsonOrThrow<T>(res: Response): Promise<T> {
@@ -47,6 +68,20 @@ export async function syncSubscriptions(): Promise<SyncResponse> {
 		credentials: "include",
 	});
 	return jsonOrThrow<SyncResponse>(res);
+}
+
+export async function refreshChannels(force = false): Promise<RefreshResponse> {
+	const url = `/api/me/subscriptions/refresh-channels${force ? "?force=true" : ""}`;
+	const res = await fetch(url, { method: "POST", credentials: "include" });
+	return jsonOrThrow<RefreshResponse>(res);
+}
+
+export async function refreshRecentVideos(
+	force = false,
+): Promise<RefreshResponse> {
+	const url = `/api/me/subscriptions/refresh-recent-videos${force ? "?force=true" : ""}`;
+	const res = await fetch(url, { method: "POST", credentials: "include" });
+	return jsonOrThrow<RefreshResponse>(res);
 }
 
 export async function logout(): Promise<void> {

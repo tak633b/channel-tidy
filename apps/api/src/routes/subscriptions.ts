@@ -1,12 +1,15 @@
-import { eq } from "drizzle-orm";
+import { and, eq, inArray, isNotNull } from "drizzle-orm";
 import { Router } from "express";
 import { google } from "googleapis";
 import { db } from "../db/client";
-import { channels, subscriptions } from "../db/schema";
+import { channels, recentVideos, subscriptions } from "../db/schema";
 import { type AuthedRequest, requireAuth } from "../lib/session";
 import { getClientForUser, recordQuota } from "../lib/youtube";
 
 export const subscriptionsRouter = Router();
+
+const CHANNEL_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
+const VIDEOS_CACHE_TTL_MS = 6 * 60 * 60 * 1000;
 
 subscriptionsRouter.get("/", requireAuth, (req: AuthedRequest, res) => {
 	const userId = req.userId;
@@ -16,17 +19,53 @@ subscriptionsRouter.get("/", requireAuth, (req: AuthedRequest, res) => {
 	}
 	const rows = db
 		.select({
-			channelId: subscriptions.channelId,
-			subscribedAt: subscriptions.subscribedAt,
-			lastSyncedAt: subscriptions.lastSyncedAt,
+			channelId: channels.id,
 			title: channels.title,
+			description: channels.description,
+			descriptionLang: channels.descriptionLang,
+			descriptionJa: channels.descriptionJa,
 			thumbnailUrl: channels.thumbnailUrl,
+			lastVideoAt: channels.lastVideoAt,
+			videoCount: channels.videoCount,
+			subscriberCount: channels.subscriberCount,
+			lastSyncedAt: channels.lastSyncedAt,
+			subscribedAt: subscriptions.subscribedAt,
 		})
 		.from(subscriptions)
 		.innerJoin(channels, eq(subscriptions.channelId, channels.id))
 		.where(eq(subscriptions.userId, userId))
 		.all();
-	res.json({ subscriptions: rows });
+
+	const channelIds = rows.map((r) => r.channelId);
+	const videos =
+		channelIds.length > 0
+			? db
+					.select()
+					.from(recentVideos)
+					.where(inArray(recentVideos.channelId, channelIds))
+					.all()
+			: [];
+
+	const videosByChannel = new Map<string, typeof videos>();
+	for (const v of videos) {
+		const list = videosByChannel.get(v.channelId) ?? [];
+		list.push(v);
+		videosByChannel.set(v.channelId, list);
+	}
+	for (const list of videosByChannel.values()) {
+		list.sort((a, b) => a.position - b.position);
+	}
+
+	const result = rows.map((r) => ({
+		...r,
+		recentVideos: (videosByChannel.get(r.channelId) ?? []).map((v) => ({
+			id: v.id,
+			title: v.title,
+			thumbnailUrl: v.thumbnailUrl,
+			publishedAt: v.publishedAt,
+		})),
+	}));
+	res.json({ subscriptions: result });
 });
 
 subscriptionsRouter.post(
@@ -73,12 +112,7 @@ subscriptionsRouter.post(
 						})
 						.run();
 					db.insert(subscriptions)
-						.values({
-							userId,
-							channelId,
-							subscribedAt,
-							lastSyncedAt: now,
-						})
+						.values({ userId, channelId, subscribedAt, lastSyncedAt: now })
 						.onConflictDoUpdate({
 							target: [subscriptions.userId, subscriptions.channelId],
 							set: { lastSyncedAt: now, subscribedAt },
@@ -92,6 +126,206 @@ subscriptionsRouter.post(
 		} catch (err) {
 			const msg = err instanceof Error ? err.message : String(err);
 			res.status(500).json({ error: "sync_failed", detail: msg });
+		}
+	},
+);
+
+subscriptionsRouter.post(
+	"/refresh-channels",
+	requireAuth,
+	async (req: AuthedRequest, res) => {
+		const userId = req.userId;
+		if (!userId) {
+			res.status(401).json({ error: "unauthorized" });
+			return;
+		}
+		const force = req.query.force === "true";
+		const cutoff = Date.now() - CHANNEL_CACHE_TTL_MS;
+		try {
+			const rows = db
+				.select({ id: channels.id, lastSyncedAt: channels.lastSyncedAt })
+				.from(subscriptions)
+				.innerJoin(channels, eq(subscriptions.channelId, channels.id))
+				.where(eq(subscriptions.userId, userId))
+				.all();
+			const targets = rows.filter((r) =>
+				force ? true : r.lastSyncedAt == null || r.lastSyncedAt < cutoff,
+			);
+
+			if (targets.length === 0) {
+				res.json({
+					ok: true,
+					updated: 0,
+					skipped: rows.length,
+					reason: "all_fresh",
+				});
+				return;
+			}
+
+			const client = await getClientForUser(userId);
+			const yt = google.youtube({ version: "v3", auth: client });
+			const now = Date.now();
+			let updated = 0;
+			for (let i = 0; i < targets.length; i += 50) {
+				const batch = targets.slice(i, i + 50).map((t) => t.id);
+				const apiRes = await yt.channels.list({
+					part: ["snippet", "statistics", "contentDetails"],
+					id: batch,
+					maxResults: 50,
+				});
+				recordQuota(userId, "channels.list", 1);
+				for (const ch of apiRes.data.items ?? []) {
+					if (!ch.id) continue;
+					db.update(channels)
+						.set({
+							title: ch.snippet?.title ?? "(untitled)",
+							description: ch.snippet?.description ?? null,
+							thumbnailUrl:
+								ch.snippet?.thumbnails?.medium?.url ??
+								ch.snippet?.thumbnails?.default?.url ??
+								null,
+							uploadsPlaylistId:
+								ch.contentDetails?.relatedPlaylists?.uploads ?? null,
+							videoCount: ch.statistics?.videoCount
+								? Number(ch.statistics.videoCount)
+								: null,
+							subscriberCount: ch.statistics?.subscriberCount
+								? Number(ch.statistics.subscriberCount)
+								: null,
+							lastSyncedAt: now,
+						})
+						.where(eq(channels.id, ch.id))
+						.run();
+					updated++;
+				}
+			}
+			res.json({ ok: true, updated, skipped: rows.length - targets.length });
+		} catch (err) {
+			const msg = err instanceof Error ? err.message : String(err);
+			res.status(500).json({ error: "refresh_channels_failed", detail: msg });
+		}
+	},
+);
+
+subscriptionsRouter.post(
+	"/refresh-recent-videos",
+	requireAuth,
+	async (req: AuthedRequest, res) => {
+		const userId = req.userId;
+		if (!userId) {
+			res.status(401).json({ error: "unauthorized" });
+			return;
+		}
+		const force = req.query.force === "true";
+		const cutoff = Date.now() - VIDEOS_CACHE_TTL_MS;
+		try {
+			const rows = db
+				.select({
+					id: channels.id,
+					uploadsPlaylistId: channels.uploadsPlaylistId,
+					lastVideoAt: channels.lastVideoAt,
+				})
+				.from(subscriptions)
+				.innerJoin(channels, eq(subscriptions.channelId, channels.id))
+				.where(
+					and(
+						eq(subscriptions.userId, userId),
+						isNotNull(channels.uploadsPlaylistId),
+					),
+				)
+				.all();
+
+			const targets = rows.filter((r) => {
+				if (!r.uploadsPlaylistId) return false;
+				if (force) return true;
+				return r.lastVideoAt == null || r.lastVideoAt < cutoff;
+			});
+
+			if (targets.length === 0) {
+				res.json({
+					ok: true,
+					updated: 0,
+					skipped: rows.length,
+					reason: "all_fresh_or_no_uploads_playlist",
+				});
+				return;
+			}
+
+			const client = await getClientForUser(userId);
+			const yt = google.youtube({ version: "v3", auth: client });
+			let updated = 0;
+			for (const target of targets) {
+				if (!target.uploadsPlaylistId) continue;
+				const apiRes = await yt.playlistItems.list({
+					part: ["snippet"],
+					playlistId: target.uploadsPlaylistId,
+					maxResults: 5,
+				});
+				recordQuota(userId, "playlistItems.list", 1);
+
+				db.delete(recentVideos)
+					.where(eq(recentVideos.channelId, target.id))
+					.run();
+
+				let mostRecentPublishedAt: number | null = null;
+				const items = apiRes.data.items ?? [];
+				for (let pos = 0; pos < items.length; pos++) {
+					const item = items[pos];
+					if (!item) continue;
+					const videoId = item.snippet?.resourceId?.videoId;
+					if (!videoId) continue;
+					const publishedAtIso = item.snippet?.publishedAt;
+					const publishedAt = publishedAtIso
+						? Date.parse(publishedAtIso)
+						: null;
+					if (
+						publishedAt &&
+						(mostRecentPublishedAt == null ||
+							publishedAt > mostRecentPublishedAt)
+					) {
+						mostRecentPublishedAt = publishedAt;
+					}
+					db.insert(recentVideos)
+						.values({
+							id: videoId,
+							channelId: target.id,
+							title: item.snippet?.title ?? "(untitled)",
+							thumbnailUrl:
+								item.snippet?.thumbnails?.medium?.url ??
+								item.snippet?.thumbnails?.default?.url ??
+								null,
+							publishedAt,
+							position: pos,
+						})
+						.onConflictDoUpdate({
+							target: recentVideos.id,
+							set: {
+								channelId: target.id,
+								title: item.snippet?.title ?? "(untitled)",
+								thumbnailUrl:
+									item.snippet?.thumbnails?.medium?.url ??
+									item.snippet?.thumbnails?.default?.url ??
+									null,
+								publishedAt,
+								position: pos,
+							},
+						})
+						.run();
+				}
+				if (mostRecentPublishedAt != null) {
+					db.update(channels)
+						.set({ lastVideoAt: mostRecentPublishedAt })
+						.where(eq(channels.id, target.id))
+						.run();
+				}
+				updated++;
+			}
+			res.json({ ok: true, updated, skipped: rows.length - targets.length });
+		} catch (err) {
+			const msg = err instanceof Error ? err.message : String(err);
+			res
+				.status(500)
+				.json({ error: "refresh_recent_videos_failed", detail: msg });
 		}
 	},
 );
