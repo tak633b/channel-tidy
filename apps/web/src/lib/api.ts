@@ -67,6 +67,20 @@ export interface TakeoutImportResponse {
 	reason?: string;
 }
 
+export interface SuggestionItem {
+	channel: ChannelWithVideos;
+	score: number;
+	reasons: string[];
+	isCandidate: boolean;
+}
+
+export interface SuggestionsResponse {
+	suggestions: SuggestionItem[];
+	hasWatchData: boolean;
+	totalSubscribed: number;
+	dismissedCount: number;
+}
+
 async function jsonOrThrow<T>(res: Response): Promise<T> {
 	if (!res.ok) {
 		const text = await res.text();
@@ -127,6 +141,27 @@ export async function importTakeout(
 		body: form,
 	});
 	return jsonOrThrow<TakeoutImportResponse>(res);
+}
+
+export async function fetchSuggestions(): Promise<SuggestionsResponse> {
+	const res = await fetch("/api/me/suggestions", { credentials: "include" });
+	return jsonOrThrow<SuggestionsResponse>(res);
+}
+
+export async function dismissSuggestion(channelId: string): Promise<void> {
+	const res = await fetch(
+		`/api/me/suggestions/dismiss/${encodeURIComponent(channelId)}`,
+		{ method: "POST", credentials: "include" },
+	);
+	await jsonOrThrow(res);
+}
+
+export async function undismissSuggestion(channelId: string): Promise<void> {
+	const res = await fetch(
+		`/api/me/suggestions/undismiss/${encodeURIComponent(channelId)}`,
+		{ method: "POST", credentials: "include" },
+	);
+	await jsonOrThrow(res);
 }
 
 export async function logout(): Promise<void> {

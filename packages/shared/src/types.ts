@@ -74,3 +74,17 @@ export interface TakeoutImportResult {
 	unresolved: number;
 	channelsWithStats?: number;
 }
+
+export interface SuggestionItem {
+	channel: ChannelWithVideos;
+	score: number;
+	reasons: string[];
+	isCandidate: boolean;
+}
+
+export interface SuggestionsResult {
+	suggestions: SuggestionItem[];
+	hasWatchData: boolean;
+	totalSubscribed: number;
+	dismissedCount: number;
+}

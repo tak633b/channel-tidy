@@ -128,6 +128,18 @@ export const channelWatchStats = sqliteTable(
 	(t) => [primaryKey({ columns: [t.userId, t.channelId] })],
 );
 
+export const suggestDismissals = sqliteTable(
+	"suggest_dismissals",
+	{
+		userId: text("user_id")
+			.notNull()
+			.references(() => users.id, { onDelete: "cascade" }),
+		channelId: text("channel_id").notNull(),
+		dismissedAt: integer("dismissed_at").notNull(),
+	},
+	(t) => [primaryKey({ columns: [t.userId, t.channelId] })],
+);
+
 export const translations = sqliteTable("translations", {
 	textHash: text("text_hash").primaryKey(),
 	sourceLang: text("source_lang").notNull(),
@@ -159,6 +171,7 @@ export const schema = {
 	recentVideos,
 	watchHistory,
 	channelWatchStats,
+	suggestDismissals,
 	translations,
 	quotaLog,
 } as const;
