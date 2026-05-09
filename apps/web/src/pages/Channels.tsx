@@ -1,21 +1,31 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
+import { ChannelTile } from "../components/ChannelTile";
 import {
+	type ChannelWithVideos,
 	fetchMe,
 	fetchSubscriptions,
 	logout,
 	type MeResponse,
-	type SubscriptionRow,
+	refreshChannels,
+	refreshRecentVideos,
 	syncSubscriptions,
 } from "../lib/api";
+
+type SortBy = "oldest" | "newest" | "title" | "subscribed";
 
 export default function Channels() {
 	const navigate = useNavigate();
 	const [me, setMe] = useState<MeResponse | null>(null);
 	const [loading, setLoading] = useState(true);
-	const [subs, setSubs] = useState<SubscriptionRow[]>([]);
-	const [syncing, setSyncing] = useState(false);
+	const [subs, setSubs] = useState<ChannelWithVideos[]>([]);
+	const [busy, setBusy] = useState<
+		null | "sync" | "refresh-channels" | "refresh-videos"
+	>(null);
 	const [error, setError] = useState<string | null>(null);
+	const [info, setInfo] = useState<string | null>(null);
+	const [sortBy, setSortBy] = useState<SortBy>("oldest");
+	const [search, setSearch] = useState("");
 
 	useEffect(() => {
 		let cancelled = false;
@@ -43,18 +53,27 @@ export default function Channels() {
 		};
 	}, [navigate]);
 
-	async function onSync(): Promise<void> {
-		setSyncing(true);
+	async function reload(): Promise<void> {
+		const list = await fetchSubscriptions();
+		setSubs(list.subscriptions);
+	}
+
+	async function run<T>(
+		key: "sync" | "refresh-channels" | "refresh-videos",
+		fn: () => Promise<T>,
+		describe: (result: T) => string,
+	): Promise<void> {
+		setBusy(key);
 		setError(null);
+		setInfo(null);
 		try {
-			const result = await syncSubscriptions();
-			const list = await fetchSubscriptions();
-			setSubs(list.subscriptions);
-			void result;
+			const result = await fn();
+			await reload();
+			setInfo(describe(result));
 		} catch (err) {
 			setError(err instanceof Error ? err.message : String(err));
 		} finally {
-			setSyncing(false);
+			setBusy(null);
 		}
 	}
 
@@ -62,6 +81,31 @@ export default function Channels() {
 		await logout();
 		navigate("/login", { replace: true });
 	}
+
+	const filtered = useMemo(() => {
+		const q = search.trim().toLowerCase();
+		if (!q) return subs;
+		return subs.filter((s) => s.title.toLowerCase().includes(q));
+	}, [subs, search]);
+
+	const sorted = useMemo(() => {
+		const copy = [...filtered];
+		copy.sort((a, b) => {
+			switch (sortBy) {
+				case "oldest":
+					return (a.lastVideoAt ?? 0) - (b.lastVideoAt ?? 0);
+				case "newest":
+					return (b.lastVideoAt ?? 0) - (a.lastVideoAt ?? 0);
+				case "title":
+					return a.title.localeCompare(b.title);
+				case "subscribed":
+					return (a.subscribedAt ?? 0) - (b.subscribedAt ?? 0);
+				default:
+					return 0;
+			}
+		});
+		return copy;
+	}, [filtered, sortBy]);
 
 	if (loading) {
 		return (
@@ -73,7 +117,7 @@ export default function Channels() {
 
 	return (
 		<main className="min-h-screen bg-zinc-950 text-zinc-100">
-			<header className="border-b border-zinc-800 px-6 py-4 flex items-center justify-between">
+			<header className="border-b border-zinc-800 px-6 py-4 flex items-center justify-between sticky top-0 bg-zinc-950 z-10">
 				<h1 className="text-xl font-bold">channel-tidy</h1>
 				<div className="flex items-center gap-3 text-sm">
 					{me?.pictureUrl && (
@@ -90,45 +134,90 @@ export default function Channels() {
 				</div>
 			</header>
 
-			<section className="px-6 py-4 flex items-center gap-4 border-b border-zinc-800">
+			<section className="px-6 py-4 flex flex-wrap items-center gap-3 border-b border-zinc-800">
 				<button
 					type="button"
-					onClick={onSync}
-					disabled={syncing}
-					className="px-4 py-2 bg-blue-600 hover:bg-blue-500 disabled:bg-zinc-700 text-white text-sm rounded"
+					onClick={() =>
+						run("sync", syncSubscriptions, (r) => `登録 ${r.imported} 件取得`)
+					}
+					disabled={busy != null}
+					className="px-3 py-2 bg-blue-600 hover:bg-blue-500 disabled:bg-zinc-700 text-white text-sm rounded"
 				>
-					{syncing ? "同期中…" : "登録チャンネルを同期"}
+					{busy === "sync" ? "同期中…" : "登録同期"}
 				</button>
-				<span className="text-xs text-zinc-500">{subs.length} 件</span>
-				{error && <span className="text-xs text-red-400">エラー: {error}</span>}
+				<button
+					type="button"
+					onClick={() =>
+						run(
+							"refresh-channels",
+							() => refreshChannels(false),
+							(r) =>
+								`チャンネル詳細 ${r.updated} 件更新${r.skipped ? `（${r.skipped} 件はキャッシュ）` : ""}`,
+						)
+					}
+					disabled={busy != null || subs.length === 0}
+					className="px-3 py-2 bg-zinc-800 hover:bg-zinc-700 disabled:opacity-50 text-sm rounded"
+				>
+					{busy === "refresh-channels" ? "取得中…" : "チャンネル詳細"}
+				</button>
+				<button
+					type="button"
+					onClick={() =>
+						run(
+							"refresh-videos",
+							() => refreshRecentVideos(false),
+							(r) =>
+								`最新動画 ${r.updated} チャンネル更新${r.skipped ? `（${r.skipped} 件はキャッシュ）` : ""}`,
+						)
+					}
+					disabled={busy != null || subs.length === 0}
+					className="px-3 py-2 bg-zinc-800 hover:bg-zinc-700 disabled:opacity-50 text-sm rounded"
+				>
+					{busy === "refresh-videos" ? "取得中…" : "最新動画"}
+				</button>
+
+				<div className="ml-auto flex items-center gap-2">
+					<input
+						type="search"
+						value={search}
+						onChange={(e) => setSearch(e.target.value)}
+						placeholder="検索…"
+						className="px-3 py-2 bg-zinc-900 border border-zinc-800 rounded text-sm placeholder:text-zinc-600 focus:outline-none focus:border-zinc-600"
+					/>
+					<select
+						value={sortBy}
+						onChange={(e) => setSortBy(e.target.value as SortBy)}
+						className="px-3 py-2 bg-zinc-900 border border-zinc-800 rounded text-sm focus:outline-none focus:border-zinc-600"
+					>
+						<option value="oldest">最終更新が古い順</option>
+						<option value="newest">最終更新が新しい順</option>
+						<option value="title">名前順</option>
+						<option value="subscribed">登録日順</option>
+					</select>
+					<span className="text-xs text-zinc-500">
+						{sorted.length} / {subs.length}
+					</span>
+				</div>
 			</section>
 
-			<ul className="px-6 py-4 space-y-2">
-				{subs.length === 0 ? (
-					<li className="text-zinc-500 text-sm">
-						まだ同期していません。「登録チャンネルを同期」を押してください。
-					</li>
+			{(error || info) && (
+				<section className="px-6 py-2 text-xs">
+					{error && <span className="text-red-400">エラー: {error}</span>}
+					{info && !error && <span className="text-zinc-400">{info}</span>}
+				</section>
+			)}
+
+			<section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4 p-6">
+				{sorted.length === 0 ? (
+					<p className="text-zinc-500 text-sm col-span-full">
+						{subs.length === 0
+							? "まだ同期していません。「登録同期」を押してください。"
+							: "該当するチャンネルがありません"}
+					</p>
 				) : (
-					subs.map((sub) => (
-						<li
-							key={sub.channelId}
-							className="flex items-center gap-3 py-2 border-b border-zinc-900"
-						>
-							{sub.thumbnailUrl && (
-								<img
-									src={sub.thumbnailUrl}
-									alt=""
-									className="w-10 h-10 rounded-full"
-								/>
-							)}
-							<span className="text-sm">{sub.title}</span>
-							<code className="ml-auto text-[10px] text-zinc-600">
-								{sub.channelId}
-							</code>
-						</li>
-					))
+					sorted.map((ch) => <ChannelTile key={ch.channelId} channel={ch} />)
 				)}
-			</ul>
+			</section>
 		</main>
 	);
 }

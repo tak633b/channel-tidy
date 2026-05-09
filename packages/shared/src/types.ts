@@ -19,15 +19,36 @@ export interface User {
 	pictureUrl: string | null;
 }
 
-export interface Subscription {
-	channelId: string;
-	subscribedAt: number | null;
-	lastSyncedAt: number;
+export interface RecentVideo {
+	id: string;
 	title: string;
 	thumbnailUrl: string | null;
+	publishedAt: number | null;
+}
+
+export interface ChannelWithVideos {
+	channelId: string;
+	title: string;
+	description: string | null;
+	descriptionLang: string | null;
+	descriptionJa: string | null;
+	thumbnailUrl: string | null;
+	lastVideoAt: number | null;
+	videoCount: number | null;
+	subscriberCount: number | null;
+	lastSyncedAt: number | null;
+	subscribedAt: number | null;
+	recentVideos: RecentVideo[];
 }
 
 export interface SyncResult {
 	ok: boolean;
 	imported: number;
+}
+
+export interface RefreshResult {
+	ok: boolean;
+	updated: number;
+	skipped?: number;
+	reason?: string;
 }
