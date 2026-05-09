@@ -81,12 +81,42 @@ export interface SuggestionsResponse {
 	dismissedCount: number;
 }
 
+export interface BulkOpFailure {
+	channelId: string;
+	error: string;
+}
+
+export interface BulkUnsubscribeResponse {
+	removed: string[];
+	failed: BulkOpFailure[];
+}
+
+export interface BulkResubscribeResponse {
+	restored: string[];
+	failed: BulkOpFailure[];
+}
+
 async function jsonOrThrow<T>(res: Response): Promise<T> {
 	if (!res.ok) {
 		const text = await res.text();
 		throw new Error(`${res.status} ${text.slice(0, 200)}`);
 	}
 	return (await res.json()) as T;
+}
+
+/** Like jsonOrThrow but accepts 207 Multi-Status as a partial-success result. */
+async function jsonAcceptingMultiStatus<T>(res: Response): Promise<T> {
+	if (res.status === 207 || res.ok) {
+		try {
+			return (await res.json()) as T;
+		} catch (err) {
+			throw new Error(
+				`${res.status} response body parse failed: ${err instanceof Error ? err.message : String(err)}`,
+			);
+		}
+	}
+	const text = await res.text();
+	throw new Error(`${res.status} ${text.slice(0, 200)}`);
 }
 
 export async function fetchMe(): Promise<MeResponse | null> {
@@ -162,6 +192,30 @@ export async function undismissSuggestion(channelId: string): Promise<void> {
 		{ method: "POST", credentials: "include" },
 	);
 	await jsonOrThrow(res);
+}
+
+export async function bulkUnsubscribe(
+	channelIds: string[],
+): Promise<BulkUnsubscribeResponse> {
+	const res = await fetch("/api/me/subscriptions", {
+		method: "DELETE",
+		credentials: "include",
+		headers: { "Content-Type": "application/json" },
+		body: JSON.stringify({ channelIds }),
+	});
+	return jsonAcceptingMultiStatus<BulkUnsubscribeResponse>(res);
+}
+
+export async function bulkResubscribe(
+	channelIds: string[],
+): Promise<BulkResubscribeResponse> {
+	const res = await fetch("/api/me/subscriptions/resubscribe", {
+		method: "POST",
+		credentials: "include",
+		headers: { "Content-Type": "application/json" },
+		body: JSON.stringify({ channelIds }),
+	});
+	return jsonAcceptingMultiStatus<BulkResubscribeResponse>(res);
 }
 
 export async function logout(): Promise<void> {

@@ -11,13 +11,20 @@ import {
 import { detectLanguage, runWithConcurrency } from "../lib/lang";
 import { type AuthedRequest, requireAuth } from "../lib/session";
 import { translate } from "../lib/translate";
-import { getClientForUser, recordQuota } from "../lib/youtube";
+import {
+	assertQuotaAvailable,
+	getClientForUser,
+	isSubscriptionDuplicateError,
+	QuotaExceededError,
+	recordQuota,
+} from "../lib/youtube";
 
 export const subscriptionsRouter = Router();
 
 const CHANNEL_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
 const VIDEOS_CACHE_TTL_MS = 6 * 60 * 60 * 1000;
 const TRANSLATE_CONCURRENCY = 3;
+const MAX_BULK = 50;
 
 subscriptionsRouter.get("/", requireAuth, (req: AuthedRequest, res) => {
 	const userId = req.userId;
@@ -130,6 +137,7 @@ subscriptionsRouter.post(
 				for (const item of apiRes.data.items ?? []) {
 					const channelId = item.snippet?.resourceId?.channelId;
 					if (!channelId) continue;
+					const subscriptionId = item.id ?? null;
 					const title = item.snippet?.title ?? "(untitled)";
 					const thumbnailUrl =
 						item.snippet?.thumbnails?.medium?.url ??
@@ -148,10 +156,16 @@ subscriptionsRouter.post(
 						})
 						.run();
 					db.insert(subscriptions)
-						.values({ userId, channelId, subscribedAt, lastSyncedAt: now })
+						.values({
+							userId,
+							channelId,
+							subscriptionId,
+							subscribedAt,
+							lastSyncedAt: now,
+						})
 						.onConflictDoUpdate({
 							target: [subscriptions.userId, subscriptions.channelId],
-							set: { lastSyncedAt: now, subscribedAt },
+							set: { subscriptionId, lastSyncedAt: now, subscribedAt },
 						})
 						.run();
 					imported++;
@@ -446,6 +460,235 @@ subscriptionsRouter.post(
 		} catch (err) {
 			const msg = err instanceof Error ? err.message : String(err);
 			res.status(500).json({ error: "translate_failed", detail: msg });
+		}
+	},
+);
+
+function parseChannelIdsBody(body: unknown): string[] | null {
+	if (body == null || typeof body !== "object") return null;
+	const arr = (body as { channelIds?: unknown }).channelIds;
+	if (!Array.isArray(arr)) return null;
+	if (arr.some((v) => typeof v !== "string" || v.length === 0)) return null;
+	// Deduplicate to avoid wasted API calls / spurious "no_subscription_id" failures.
+	return [...new Set(arr as string[])];
+}
+
+interface BulkOpResult {
+	channelId: string;
+	error: string;
+}
+
+function bulkResponseStatus(succeeded: number, failed: number): number {
+	if (failed === 0) return 200;
+	if (succeeded === 0) return 502;
+	return 207; // Multi-Status: partial success
+}
+
+subscriptionsRouter.delete(
+	"/",
+	requireAuth,
+	async (req: AuthedRequest, res) => {
+		const userId = req.userId;
+		if (!userId) {
+			res.status(401).json({ error: "unauthorized" });
+			return;
+		}
+		const ids = parseChannelIdsBody(req.body);
+		if (!ids) {
+			res.status(400).json({ error: "channel_ids_required" });
+			return;
+		}
+		if (ids.length === 0) {
+			res.json({ removed: [], failed: [] });
+			return;
+		}
+		if (ids.length > MAX_BULK) {
+			res.status(400).json({
+				error: "too_many",
+				detail: `max ${MAX_BULK} channels per request`,
+			});
+			return;
+		}
+		try {
+			assertQuotaAvailable(userId, ids.length * 50);
+		} catch (err) {
+			if (err instanceof QuotaExceededError) {
+				res.status(429).json({ error: "quota_exceeded", detail: err.message });
+				return;
+			}
+			throw err;
+		}
+		try {
+			const client = await getClientForUser(userId);
+			const yt = google.youtube({ version: "v3", auth: client });
+			const removed: string[] = [];
+			const failed: BulkOpResult[] = [];
+			for (const channelId of ids) {
+				const sub = db
+					.select({ subscriptionId: subscriptions.subscriptionId })
+					.from(subscriptions)
+					.where(
+						and(
+							eq(subscriptions.userId, userId),
+							eq(subscriptions.channelId, channelId),
+						),
+					)
+					.get();
+				const subId = sub?.subscriptionId ?? null;
+				if (!subId) {
+					failed.push({
+						channelId,
+						error: "no_subscription_id_run_sync_first",
+					});
+					continue;
+				}
+				try {
+					await yt.subscriptions.delete({ id: subId });
+					recordQuota(userId, "subscriptions.delete", 50);
+				} catch (err) {
+					failed.push({
+						channelId,
+						error: err instanceof Error ? err.message : String(err),
+					});
+					continue;
+				}
+				try {
+					db.delete(subscriptions)
+						.where(
+							and(
+								eq(subscriptions.userId, userId),
+								eq(subscriptions.channelId, channelId),
+							),
+						)
+						.run();
+					removed.push(channelId);
+				} catch (err) {
+					// YouTube delete succeeded but local DB delete failed.
+					// Channel will appear in /api/me/subscriptions until next sync; report so user can retry.
+					failed.push({
+						channelId,
+						error: `youtube_deleted_local_stale: ${
+							err instanceof Error ? err.message : String(err)
+						}`,
+					});
+				}
+			}
+			res
+				.status(bulkResponseStatus(removed.length, failed.length))
+				.json({ removed, failed });
+		} catch (err) {
+			const msg = err instanceof Error ? err.message : String(err);
+			res.status(500).json({ error: "unsubscribe_failed", detail: msg });
+		}
+	},
+);
+
+subscriptionsRouter.post(
+	"/resubscribe",
+	requireAuth,
+	async (req: AuthedRequest, res) => {
+		const userId = req.userId;
+		if (!userId) {
+			res.status(401).json({ error: "unauthorized" });
+			return;
+		}
+		const ids = parseChannelIdsBody(req.body);
+		if (!ids) {
+			res.status(400).json({ error: "channel_ids_required" });
+			return;
+		}
+		if (ids.length === 0) {
+			res.json({ restored: [], failed: [] });
+			return;
+		}
+		if (ids.length > MAX_BULK) {
+			res.status(400).json({
+				error: "too_many",
+				detail: `max ${MAX_BULK} channels per request`,
+			});
+			return;
+		}
+		try {
+			assertQuotaAvailable(userId, ids.length * 50);
+		} catch (err) {
+			if (err instanceof QuotaExceededError) {
+				res.status(429).json({ error: "quota_exceeded", detail: err.message });
+				return;
+			}
+			throw err;
+		}
+		try {
+			const client = await getClientForUser(userId);
+			const yt = google.youtube({ version: "v3", auth: client });
+			const restored: string[] = [];
+			const failed: BulkOpResult[] = [];
+			const now = Date.now();
+			for (const channelId of ids) {
+				try {
+					const apiRes = await yt.subscriptions.insert({
+						part: ["snippet"],
+						requestBody: {
+							snippet: {
+								resourceId: { kind: "youtube#channel", channelId },
+							},
+						},
+					});
+					recordQuota(userId, "subscriptions.insert", 50);
+					const newSubId = apiRes.data.id ?? null;
+					if (!newSubId) {
+						failed.push({
+							channelId,
+							error: "no_subscription_id_in_response",
+						});
+						continue;
+					}
+					db.insert(subscriptions)
+						.values({
+							userId,
+							channelId,
+							subscriptionId: newSubId,
+							subscribedAt: now,
+							lastSyncedAt: now,
+						})
+						.onConflictDoUpdate({
+							target: [subscriptions.userId, subscriptions.channelId],
+							set: {
+								subscriptionId: newSubId,
+								subscribedAt: now,
+								lastSyncedAt: now,
+							},
+						})
+						.run();
+					restored.push(channelId);
+				} catch (err) {
+					if (isSubscriptionDuplicateError(err)) {
+						// Already subscribed — treat Undo as idempotent success.
+						// Local subscription_id may be stale; user can run sync to refresh.
+						db.insert(subscriptions)
+							.values({
+								userId,
+								channelId,
+								subscriptionId: null,
+								subscribedAt: now,
+								lastSyncedAt: now,
+							})
+							.onConflictDoNothing()
+							.run();
+						restored.push(channelId);
+						continue;
+					}
+					failed.push({
+						channelId,
+						error: err instanceof Error ? err.message : String(err),
+					});
+				}
+			}
+			res
+				.status(bulkResponseStatus(restored.length, failed.length))
+				.json({ restored, failed });
+		} catch (err) {
+			const msg = err instanceof Error ? err.message : String(err);
+			res.status(500).json({ error: "resubscribe_failed", detail: msg });
 		}
 	},
 );

@@ -1,10 +1,59 @@
-import { eq } from "drizzle-orm";
+import { and, eq, gte, sql } from "drizzle-orm";
 import type { Credentials, OAuth2Client } from "google-auth-library";
 import { google } from "googleapis";
 import { db } from "../db/client";
 import { oauthTokens, quotaLog } from "../db/schema";
 import { decrypt, encrypt } from "./crypto";
 import { env } from "./env";
+
+export const DAILY_QUOTA_LIMIT = 10_000;
+
+export class QuotaExceededError extends Error {
+	constructor(message: string) {
+		super(message);
+		this.name = "QuotaExceededError";
+	}
+}
+
+/**
+ * Throws QuotaExceededError if used-today + requiredUnits would exceed the daily limit.
+ * Day boundary is midnight in server local time (matches recordQuota's epoch ms).
+ */
+export function assertQuotaAvailable(
+	userId: string,
+	requiredUnits: number,
+): void {
+	const start = new Date();
+	start.setHours(0, 0, 0, 0);
+	const row = db
+		.select({ used: sql<number>`coalesce(sum(${quotaLog.units}), 0)` })
+		.from(quotaLog)
+		.where(
+			and(
+				eq(quotaLog.userId, userId),
+				gte(quotaLog.occurredAt, start.getTime()),
+			),
+		)
+		.get();
+	const used = Number(row?.used ?? 0);
+	if (used + requiredUnits > DAILY_QUOTA_LIMIT) {
+		throw new QuotaExceededError(
+			`daily YouTube quota would be exceeded: used=${used}, need=${requiredUnits}, limit=${DAILY_QUOTA_LIMIT}`,
+		);
+	}
+}
+
+/** Best-effort detection of YouTube subscriptionDuplicate (HTTP 400/403). */
+export function isSubscriptionDuplicateError(err: unknown): boolean {
+	if (!err) return false;
+	const msg =
+		err instanceof Error
+			? err.message
+			: typeof err === "string"
+				? err
+				: JSON.stringify(err);
+	return msg.includes("subscriptionDuplicate");
+}
 
 export const SCOPES = [
 	"openid",

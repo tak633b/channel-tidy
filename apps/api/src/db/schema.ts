@@ -71,6 +71,10 @@ export const subscriptions = sqliteTable(
 		channelId: text("channel_id")
 			.notNull()
 			.references(() => channels.id),
+		// YouTube subscription resource id (item.id from subscriptions.list).
+		// Required by subscriptions.delete; nullable so the migration is
+		// backwards-compatible — populated on next sync.
+		subscriptionId: text("subscription_id"),
 		subscribedAt: integer("subscribed_at"),
 		lastSyncedAt: integer("last_synced_at").notNull(),
 	},
