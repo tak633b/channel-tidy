@@ -25,6 +25,10 @@ export interface ChannelWithVideos {
 	lastSyncedAt: number | null;
 	subscribedAt: number | null;
 	recentVideos: RecentVideo[];
+	lastWatchedAt: number | null;
+	watchCountTotal: number | null;
+	watchCount30d: number | null;
+	watchCount90d: number | null;
 }
 
 export interface SubscriptionsResponse {
@@ -50,6 +54,17 @@ export interface TranslateResponse {
 	skipped: number;
 	reason?: string;
 	failures?: Array<{ channelId: string; error: string }>;
+}
+
+export interface TakeoutImportResponse {
+	ok: boolean;
+	imported: number;
+	totalRows: number;
+	skipped: number;
+	resolved: number;
+	unresolved: number;
+	channelsWithStats?: number;
+	reason?: string;
 }
 
 async function jsonOrThrow<T>(res: Response): Promise<T> {
@@ -99,6 +114,19 @@ export async function translateDescriptions(
 	const url = `/api/me/subscriptions/translate-descriptions${force ? "?force=true" : ""}`;
 	const res = await fetch(url, { method: "POST", credentials: "include" });
 	return jsonOrThrow<TranslateResponse>(res);
+}
+
+export async function importTakeout(
+	file: File,
+): Promise<TakeoutImportResponse> {
+	const form = new FormData();
+	form.append("file", file);
+	const res = await fetch("/api/import/takeout", {
+		method: "POST",
+		credentials: "include",
+		body: form,
+	});
+	return jsonOrThrow<TakeoutImportResponse>(res);
 }
 
 export async function logout(): Promise<void> {

@@ -7,7 +7,6 @@ interface ChannelTileProps {
 }
 
 export function ChannelTile({ channel, showOriginal }: ChannelTileProps) {
-	// Show JA when: descriptionLang is "en", descriptionJa exists, and user wants translated.
 	const useTranslation =
 		!showOriginal &&
 		channel.descriptionLang === "en" &&
@@ -25,6 +24,11 @@ export function ChannelTile({ channel, showOriginal }: ChannelTileProps) {
 					? "訳"
 					: "EN"
 				: "EN(未訳)"
+			: null;
+
+	const watchInfo =
+		channel.watchCountTotal != null && channel.watchCountTotal > 0
+			? `${channel.watchCountTotal}回視聴・最終 ${formatRelative(channel.lastWatchedAt)}`
 			: null;
 
 	return (
@@ -54,6 +58,9 @@ export function ChannelTile({ channel, showOriginal }: ChannelTileProps) {
 						{formatCount(channel.subscriberCount)} subs ・ 最終更新{" "}
 						{formatRelative(channel.lastVideoAt)}
 					</p>
+					{watchInfo && (
+						<p className="text-xs text-emerald-500/80">{watchInfo}</p>
+					)}
 				</div>
 			</header>
 
