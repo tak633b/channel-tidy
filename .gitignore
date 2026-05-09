@@ -60,6 +60,7 @@ Thumbs.db
 # Tooling artifacts
 .claude-flow/
 .swarm/
+.omc/
 
 # Stray tsc emissions (should never be committed; vite handles bundling)
 /apps/web/src/**/*.js
