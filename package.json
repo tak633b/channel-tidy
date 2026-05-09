@@ -1,0 +1,27 @@
+{
+	"name": "channel-tidy",
+	"version": "0.1.0",
+	"private": true,
+	"description": "YouTube subscription cleanup web app — tile view, omlx-powered EN→JA translation, Takeout-driven watch stats, bulk unsubscribe",
+	"engines": {
+		"node": ">=22.0.0 <23.0.0",
+		"pnpm": ">=10.0.0"
+	},
+	"scripts": {
+		"dev": "concurrently -n web,api -c blue,green \"pnpm --filter @channel-tidy/web dev\" \"pnpm --filter @channel-tidy/api dev\"",
+		"build": "pnpm -r run build",
+		"typecheck": "pnpm -r run typecheck",
+		"test": "pnpm -r run test",
+		"lint": "biome check",
+		"format": "biome format --write",
+		"omlx:check": "tsx scripts/omlx-check.ts",
+		"db:generate": "pnpm --filter @channel-tidy/api db:generate",
+		"db:migrate": "pnpm --filter @channel-tidy/api db:migrate"
+	},
+	"devDependencies": {
+		"@biomejs/biome": "2.4.14",
+		"concurrently": "^9.1.0",
+		"tsx": "^4.21.0",
+		"typescript": "^5.7.3"
+	}
+}
