@@ -43,6 +43,15 @@ export interface RefreshResponse {
 	reason?: string;
 }
 
+export interface TranslateResponse {
+	ok: boolean;
+	translated: number;
+	failed: number;
+	skipped: number;
+	reason?: string;
+	failures?: Array<{ channelId: string; error: string }>;
+}
+
 async function jsonOrThrow<T>(res: Response): Promise<T> {
 	if (!res.ok) {
 		const text = await res.text();
@@ -82,6 +91,14 @@ export async function refreshRecentVideos(
 	const url = `/api/me/subscriptions/refresh-recent-videos${force ? "?force=true" : ""}`;
 	const res = await fetch(url, { method: "POST", credentials: "include" });
 	return jsonOrThrow<RefreshResponse>(res);
+}
+
+export async function translateDescriptions(
+	force = false,
+): Promise<TranslateResponse> {
+	const url = `/api/me/subscriptions/translate-descriptions${force ? "?force=true" : ""}`;
+	const res = await fetch(url, { method: "POST", credentials: "include" });
+	return jsonOrThrow<TranslateResponse>(res);
 }
 
 export async function logout(): Promise<void> {

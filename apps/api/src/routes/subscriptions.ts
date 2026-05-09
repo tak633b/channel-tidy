@@ -3,13 +3,16 @@ import { Router } from "express";
 import { google } from "googleapis";
 import { db } from "../db/client";
 import { channels, recentVideos, subscriptions } from "../db/schema";
+import { detectLanguage, runWithConcurrency } from "../lib/lang";
 import { type AuthedRequest, requireAuth } from "../lib/session";
+import { translate } from "../lib/translate";
 import { getClientForUser, recordQuota } from "../lib/youtube";
 
 export const subscriptionsRouter = Router();
 
 const CHANNEL_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
 const VIDEOS_CACHE_TTL_MS = 6 * 60 * 60 * 1000;
+const TRANSLATE_CONCURRENCY = 3;
 
 subscriptionsRouter.get("/", requireAuth, (req: AuthedRequest, res) => {
 	const userId = req.userId;
@@ -176,10 +179,15 @@ subscriptionsRouter.post(
 				recordQuota(userId, "channels.list", 1);
 				for (const ch of apiRes.data.items ?? []) {
 					if (!ch.id) continue;
+					const description = ch.snippet?.description ?? null;
+					const descriptionLang = description
+						? detectLanguage(description)
+						: null;
 					db.update(channels)
 						.set({
 							title: ch.snippet?.title ?? "(untitled)",
-							description: ch.snippet?.description ?? null,
+							description,
+							descriptionLang,
 							thumbnailUrl:
 								ch.snippet?.thumbnails?.medium?.url ??
 								ch.snippet?.thumbnails?.default?.url ??
@@ -326,6 +334,85 @@ subscriptionsRouter.post(
 			res
 				.status(500)
 				.json({ error: "refresh_recent_videos_failed", detail: msg });
+		}
+	},
+);
+
+subscriptionsRouter.post(
+	"/translate-descriptions",
+	requireAuth,
+	async (req: AuthedRequest, res) => {
+		const userId = req.userId;
+		if (!userId) {
+			res.status(401).json({ error: "unauthorized" });
+			return;
+		}
+		const force = req.query.force === "true";
+		try {
+			const rows = db
+				.select({
+					id: channels.id,
+					description: channels.description,
+					descriptionLang: channels.descriptionLang,
+					descriptionJa: channels.descriptionJa,
+				})
+				.from(subscriptions)
+				.innerJoin(channels, eq(subscriptions.channelId, channels.id))
+				.where(eq(subscriptions.userId, userId))
+				.all();
+
+			const toTranslate = rows.filter((r) => {
+				if (!r.description || r.description.trim().length === 0) return false;
+				if (r.descriptionLang !== "en") return false;
+				if (!force && r.descriptionJa) return false;
+				return true;
+			});
+
+			if (toTranslate.length === 0) {
+				res.json({
+					ok: true,
+					translated: 0,
+					failed: 0,
+					skipped: rows.length,
+					reason: "nothing_to_translate",
+				});
+				return;
+			}
+
+			const failures: Array<{ channelId: string; error: string }> = [];
+			await runWithConcurrency(
+				toTranslate,
+				TRANSLATE_CONCURRENCY,
+				async (ch) => {
+					if (!ch.description) return;
+					try {
+						const ja = await translate(ch.description, {
+							sourceLang: "en",
+							targetLang: "ja",
+						});
+						db.update(channels)
+							.set({ descriptionJa: ja })
+							.where(eq(channels.id, ch.id))
+							.run();
+					} catch (err) {
+						failures.push({
+							channelId: ch.id,
+							error: err instanceof Error ? err.message : String(err),
+						});
+					}
+				},
+			);
+
+			res.json({
+				ok: true,
+				translated: toTranslate.length - failures.length,
+				failed: failures.length,
+				skipped: rows.length - toTranslate.length,
+				failures: failures.slice(0, 10),
+			});
+		} catch (err) {
+			const msg = err instanceof Error ? err.message : String(err);
+			res.status(500).json({ error: "translate_failed", detail: msg });
 		}
 	},
 );

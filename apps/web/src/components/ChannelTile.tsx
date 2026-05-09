@@ -3,12 +3,29 @@ import { formatCount, formatRelative } from "../lib/format";
 
 interface ChannelTileProps {
 	channel: ChannelWithVideos;
+	showOriginal: boolean;
 }
 
-export function ChannelTile({ channel }: ChannelTileProps) {
-	const description = channel.descriptionJa ?? channel.description ?? "";
+export function ChannelTile({ channel, showOriginal }: ChannelTileProps) {
+	// Show JA when: descriptionLang is "en", descriptionJa exists, and user wants translated.
+	const useTranslation =
+		!showOriginal &&
+		channel.descriptionLang === "en" &&
+		typeof channel.descriptionJa === "string" &&
+		channel.descriptionJa.length > 0;
+	const description = useTranslation
+		? channel.descriptionJa
+		: (channel.description ?? "");
 	const channelUrl = `https://www.youtube.com/channel/${channel.channelId}`;
 	const videos = channel.recentVideos.slice(0, 4);
+	const langBadge =
+		channel.descriptionLang === "en"
+			? channel.descriptionJa
+				? useTranslation
+					? "訳"
+					: "EN"
+				: "EN(未訳)"
+			: null;
 
 	return (
 		<article className="bg-zinc-900 rounded-lg p-4 border border-zinc-800 hover:border-zinc-700 transition-colors">
@@ -41,9 +58,14 @@ export function ChannelTile({ channel }: ChannelTileProps) {
 			</header>
 
 			{description && (
-				<p className="text-sm text-zinc-400 line-clamp-2 mb-3 min-h-[2.5em]">
-					{description}
-				</p>
+				<div className="mb-3 min-h-[2.5em]">
+					<p className="text-sm text-zinc-400 line-clamp-2">{description}</p>
+					{langBadge && (
+						<span className="inline-block mt-1 text-[10px] px-1.5 py-0.5 rounded bg-zinc-800 text-zinc-500">
+							{langBadge}
+						</span>
+					)}
+				</div>
 			)}
 
 			{videos.length > 0 && (

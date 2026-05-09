@@ -10,22 +10,38 @@ import {
 	refreshChannels,
 	refreshRecentVideos,
 	syncSubscriptions,
+	translateDescriptions,
 } from "../lib/api";
 
 type SortBy = "oldest" | "newest" | "title" | "subscribed";
+type BusyKey = "sync" | "refresh-channels" | "refresh-videos" | "translate";
+const SHOW_ORIGINAL_KEY = "channel-tidy:show-original";
 
 export default function Channels() {
 	const navigate = useNavigate();
 	const [me, setMe] = useState<MeResponse | null>(null);
 	const [loading, setLoading] = useState(true);
 	const [subs, setSubs] = useState<ChannelWithVideos[]>([]);
-	const [busy, setBusy] = useState<
-		null | "sync" | "refresh-channels" | "refresh-videos"
-	>(null);
+	const [busy, setBusy] = useState<null | BusyKey>(null);
 	const [error, setError] = useState<string | null>(null);
 	const [info, setInfo] = useState<string | null>(null);
 	const [sortBy, setSortBy] = useState<SortBy>("oldest");
 	const [search, setSearch] = useState("");
+	const [showOriginal, setShowOriginal] = useState<boolean>(() => {
+		try {
+			return localStorage.getItem(SHOW_ORIGINAL_KEY) === "true";
+		} catch {
+			return false;
+		}
+	});
+
+	useEffect(() => {
+		try {
+			localStorage.setItem(SHOW_ORIGINAL_KEY, showOriginal ? "true" : "false");
+		} catch {
+			// ignore
+		}
+	}, [showOriginal]);
 
 	useEffect(() => {
 		let cancelled = false;
@@ -59,7 +75,7 @@ export default function Channels() {
 	}
 
 	async function run<T>(
-		key: "sync" | "refresh-channels" | "refresh-videos",
+		key: BusyKey,
 		fn: () => Promise<T>,
 		describe: (result: T) => string,
 	): Promise<void> {
@@ -106,6 +122,17 @@ export default function Channels() {
 		});
 		return copy;
 	}, [filtered, sortBy]);
+
+	const enUntranslatedCount = useMemo(
+		() =>
+			subs.filter(
+				(s) =>
+					s.descriptionLang === "en" &&
+					(s.description ?? "").trim().length > 0 &&
+					!s.descriptionJa,
+			).length,
+		[subs],
+	);
 
 	if (loading) {
 		return (
@@ -175,6 +202,37 @@ export default function Channels() {
 				>
 					{busy === "refresh-videos" ? "取得中…" : "最新動画"}
 				</button>
+				<button
+					type="button"
+					onClick={() =>
+						run(
+							"translate",
+							() => translateDescriptions(false),
+							(r) =>
+								`翻訳 ${r.translated} 件${r.failed ? `（${r.failed} 件失敗）` : ""}`,
+						)
+					}
+					disabled={busy != null || enUntranslatedCount === 0}
+					title={
+						enUntranslatedCount === 0
+							? "翻訳対象なし"
+							: `${enUntranslatedCount} 件の英語チャンネルを翻訳`
+					}
+					className="px-3 py-2 bg-zinc-800 hover:bg-zinc-700 disabled:opacity-50 text-sm rounded"
+				>
+					{busy === "translate"
+						? "翻訳中…"
+						: `概要を翻訳${enUntranslatedCount > 0 ? `（${enUntranslatedCount}）` : ""}`}
+				</button>
+				<label className="ml-2 flex items-center gap-2 text-xs text-zinc-400 cursor-pointer">
+					<input
+						type="checkbox"
+						checked={showOriginal}
+						onChange={(e) => setShowOriginal(e.target.checked)}
+						className="accent-blue-500"
+					/>
+					原文表示
+				</label>
 
 				<div className="ml-auto flex items-center gap-2">
 					<input
@@ -215,7 +273,13 @@ export default function Channels() {
 							: "該当するチャンネルがありません"}
 					</p>
 				) : (
-					sorted.map((ch) => <ChannelTile key={ch.channelId} channel={ch} />)
+					sorted.map((ch) => (
+						<ChannelTile
+							key={ch.channelId}
+							channel={ch}
+							showOriginal={showOriginal}
+						/>
+					))
 				)}
 			</section>
 		</main>
