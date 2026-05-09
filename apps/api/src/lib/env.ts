@@ -17,6 +17,7 @@ const envSchema = z.object({
 		.string()
 		.url()
 		.default("http://localhost:3001/auth/callback"),
+	WEB_BASE_URL: z.string().url().default("http://localhost:5173"),
 });
 
 export type Env = z.infer<typeof envSchema>;

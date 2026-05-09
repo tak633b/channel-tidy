@@ -4,6 +4,7 @@ import { Router } from "express";
 import { db } from "../db/client";
 import { oauthTokens, users } from "../db/schema";
 import { encrypt } from "../lib/crypto";
+import { env } from "../lib/env";
 import {
 	type AuthedRequest,
 	clearSessionCookie,
@@ -115,7 +116,7 @@ authRouter.get("/callback", async (req, res) => {
 
 		const sessionId = createSession(userId);
 		setSessionCookie(res, sessionId);
-		res.redirect("/channels");
+		res.redirect(`${env.WEB_BASE_URL}/channels`);
 	} catch (err) {
 		const msg = err instanceof Error ? err.message : String(err);
 		res.status(500).json({ error: "oauth_callback_failed", detail: msg });
