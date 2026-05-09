@@ -1,11 +1,106 @@
-// Phase 0: empty schema. Real tables (users, oauth_tokens, subscriptions,
-// channels, recent_videos, watch_history, channel_watch_stats, translations,
-// suggest_dismissals, quota_log) are added in subsequent phases.
+// Phase 1: real schema. users / oauth_tokens / sessions / channels /
+// subscriptions / quota_log. Phase 2+ will add recent_videos, watch_history,
+// channel_watch_stats, translations, suggest_dismissals.
 
-import { sqliteTable, text } from "drizzle-orm/sqlite-core";
+import { sql } from "drizzle-orm";
+import {
+	index,
+	integer,
+	primaryKey,
+	sqliteTable,
+	text,
+} from "drizzle-orm/sqlite-core";
 
-// Placeholder so drizzle-kit generate produces a valid (empty) migration.
-// Replace with real schema in Phase 1.
-export const _phase0Placeholder = sqliteTable("_phase0_placeholder", {
+export const users = sqliteTable("users", {
 	id: text("id").primaryKey(),
+	googleId: text("google_id").notNull().unique(),
+	email: text("email").notNull().unique(),
+	displayName: text("display_name"),
+	pictureUrl: text("picture_url"),
+	createdAt: integer("created_at").notNull(),
+	lastLoginAt: integer("last_login_at"),
 });
+
+export const oauthTokens = sqliteTable("oauth_tokens", {
+	userId: text("user_id")
+		.primaryKey()
+		.references(() => users.id, { onDelete: "cascade" }),
+	encryptedAccessToken: text("encrypted_access_token").notNull(),
+	encryptedRefreshToken: text("encrypted_refresh_token").notNull(),
+	accessTokenExpiresAt: integer("access_token_expires_at").notNull(),
+	scope: text("scope").notNull(),
+	updatedAt: integer("updated_at").notNull(),
+});
+
+export const sessions = sqliteTable(
+	"sessions",
+	{
+		id: text("id").primaryKey(),
+		userId: text("user_id")
+			.notNull()
+			.references(() => users.id, { onDelete: "cascade" }),
+		expiresAt: integer("expires_at").notNull(),
+		createdAt: integer("created_at").notNull(),
+	},
+	(t) => [
+		index("idx_sessions_user").on(t.userId),
+		index("idx_sessions_expires").on(t.expiresAt),
+	],
+);
+
+export const channels = sqliteTable("channels", {
+	id: text("id").primaryKey(),
+	title: text("title").notNull(),
+	description: text("description"),
+	descriptionLang: text("description_lang"),
+	descriptionJa: text("description_ja"),
+	thumbnailUrl: text("thumbnail_url"),
+	uploadsPlaylistId: text("uploads_playlist_id"),
+	lastVideoAt: integer("last_video_at"),
+	videoCount: integer("video_count"),
+	subscriberCount: integer("subscriber_count"),
+	lastSyncedAt: integer("last_synced_at"),
+});
+
+export const subscriptions = sqliteTable(
+	"subscriptions",
+	{
+		userId: text("user_id")
+			.notNull()
+			.references(() => users.id, { onDelete: "cascade" }),
+		channelId: text("channel_id")
+			.notNull()
+			.references(() => channels.id),
+		subscribedAt: integer("subscribed_at"),
+		lastSyncedAt: integer("last_synced_at").notNull(),
+	},
+	(t) => [
+		primaryKey({ columns: [t.userId, t.channelId] }),
+		index("idx_subscriptions_user").on(t.userId),
+	],
+);
+
+export const quotaLog = sqliteTable(
+	"quota_log",
+	{
+		id: integer("id").primaryKey({ autoIncrement: true }),
+		userId: text("user_id").references(() => users.id, { onDelete: "cascade" }),
+		endpoint: text("endpoint").notNull(),
+		units: integer("units").notNull(),
+		occurredAt: integer("occurred_at").notNull(),
+	},
+	(t) => [index("idx_quota_user_time").on(t.userId, t.occurredAt)],
+);
+
+// Re-exported for convenience in code that needs the entire schema map.
+export const schema = {
+	users,
+	oauthTokens,
+	sessions,
+	channels,
+	subscriptions,
+	quotaLog,
+} as const;
+
+// Silence "unused" warning for sql import (kept for future raw-SQL needs).
+void sql;
