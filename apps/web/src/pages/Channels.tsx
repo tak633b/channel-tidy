@@ -2,6 +2,8 @@ import { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { ChannelTile } from "../components/ChannelTile";
 import {
+	bulkResubscribe,
+	bulkUnsubscribe,
 	type ChannelWithVideos,
 	fetchMe,
 	fetchSubscriptions,
@@ -14,8 +16,15 @@ import {
 } from "../lib/api";
 
 type SortBy = "oldest" | "newest" | "title" | "subscribed";
-type BusyKey = "sync" | "refresh-channels" | "refresh-videos" | "translate";
+type BusyKey =
+	| "sync"
+	| "refresh-channels"
+	| "refresh-videos"
+	| "translate"
+	| "unsubscribe"
+	| "undo";
 const SHOW_ORIGINAL_KEY = "channel-tidy:show-original";
+const QUOTA_PER_DELETE = 50;
 
 export default function Channels() {
 	const navigate = useNavigate();
@@ -34,6 +43,9 @@ export default function Channels() {
 			return false;
 		}
 	});
+	const [selected, setSelected] = useState<Set<string>>(new Set());
+	const [confirming, setConfirming] = useState(false);
+	const [lastUndone, setLastUndone] = useState<string[]>([]);
 
 	useEffect(() => {
 		try {
@@ -98,6 +110,57 @@ export default function Channels() {
 		navigate("/login", { replace: true });
 	}
 
+	function toggleSelect(channelId: string): void {
+		setSelected((prev) => {
+			const next = new Set(prev);
+			if (next.has(channelId)) next.delete(channelId);
+			else next.add(channelId);
+			return next;
+		});
+	}
+
+	function clearSelection(): void {
+		setSelected(new Set());
+	}
+
+	async function confirmUnsubscribe(): Promise<void> {
+		const ids = Array.from(selected);
+		setConfirming(false);
+		setBusy("unsubscribe");
+		setError(null);
+		setInfo(null);
+		try {
+			const r = await bulkUnsubscribe(ids);
+			await reload();
+			clearSelection();
+			setLastUndone(r.removed);
+			const failedNote = r.failed.length ? `（${r.failed.length} 件失敗）` : "";
+			setInfo(`${r.removed.length} 件解除${failedNote}`);
+		} catch (err) {
+			setError(err instanceof Error ? err.message : String(err));
+		} finally {
+			setBusy(null);
+		}
+	}
+
+	async function onUndo(): Promise<void> {
+		if (lastUndone.length === 0) return;
+		setBusy("undo");
+		setError(null);
+		setInfo(null);
+		try {
+			const r = await bulkResubscribe(lastUndone);
+			await reload();
+			setLastUndone([]);
+			const failedNote = r.failed.length ? `（${r.failed.length} 件失敗）` : "";
+			setInfo(`${r.restored.length} 件復元${failedNote}`);
+		} catch (err) {
+			setError(err instanceof Error ? err.message : String(err));
+		} finally {
+			setBusy(null);
+		}
+	}
+
 	const filtered = useMemo(() => {
 		const q = search.trim().toLowerCase();
 		if (!q) return subs;
@@ -133,6 +196,16 @@ export default function Channels() {
 			).length,
 		[subs],
 	);
+
+	const selectedTitles = useMemo(
+		() =>
+			subs
+				.filter((s) => selected.has(s.channelId))
+				.map((s) => s.title)
+				.slice(0, 20),
+		[subs, selected],
+	);
+	const estimatedQuota = selected.size * QUOTA_PER_DELETE;
 
 	if (loading) {
 		return (
@@ -270,6 +343,48 @@ export default function Channels() {
 				</div>
 			</section>
 
+			{(selected.size > 0 || lastUndone.length > 0) && (
+				<section className="px-6 py-3 bg-zinc-900/50 border-b border-zinc-800 flex items-center gap-3 text-sm">
+					{selected.size > 0 && (
+						<>
+							<span className="font-medium">{selected.size} 件選択中</span>
+							<span className="text-xs text-zinc-500">
+								推定 quota: {estimatedQuota} units
+							</span>
+							<button
+								type="button"
+								onClick={clearSelection}
+								disabled={busy != null}
+								className="px-3 py-1 text-xs bg-zinc-800 hover:bg-zinc-700 rounded"
+							>
+								選択解除
+							</button>
+							<button
+								type="button"
+								onClick={() => setConfirming(true)}
+								disabled={busy != null || selected.size > 50}
+								className="px-3 py-1 text-xs bg-red-600 hover:bg-red-500 disabled:bg-zinc-700 text-white rounded"
+								title={selected.size > 50 ? "1回あたり最大50件まで" : undefined}
+							>
+								{busy === "unsubscribe" ? "解除中…" : "一括解除"}
+							</button>
+						</>
+					)}
+					{lastUndone.length > 0 && (
+						<button
+							type="button"
+							onClick={onUndo}
+							disabled={busy != null}
+							className="ml-auto px-3 py-1 text-xs bg-emerald-700 hover:bg-emerald-600 disabled:bg-zinc-700 text-white rounded"
+						>
+							{busy === "undo"
+								? "復元中…"
+								: `Undo (${lastUndone.length} 件復元)`}
+						</button>
+					)}
+				</section>
+			)}
+
 			{(error || info) && (
 				<section className="px-6 py-2 text-xs">
 					{error && <span className="text-red-400">エラー: {error}</span>}
@@ -290,10 +405,57 @@ export default function Channels() {
 							key={ch.channelId}
 							channel={ch}
 							showOriginal={showOriginal}
+							selected={selected.has(ch.channelId)}
+							onToggleSelect={() => toggleSelect(ch.channelId)}
 						/>
 					))
 				)}
 			</section>
+
+			{confirming && (
+				<div className="fixed inset-0 bg-black/70 flex items-center justify-center p-4 z-20">
+					<div className="bg-zinc-900 border border-zinc-700 rounded-lg max-w-lg w-full p-6 space-y-4">
+						<h2 className="text-lg font-bold">
+							{selected.size} 件のチャンネルを解除しますか？
+						</h2>
+						<div className="text-xs text-zinc-400 space-y-1">
+							<p>
+								YouTube API quota: 約 <strong>{estimatedQuota}</strong> units
+								を消費（1日上限 10,000）
+							</p>
+							<p>解除後、Undo ボタンで復元可能（この画面内のみ）</p>
+						</div>
+						<ul className="max-h-48 overflow-y-auto text-sm space-y-0.5 text-zinc-300 bg-zinc-950 rounded p-3">
+							{selectedTitles.map((title) => (
+								<li key={title} className="truncate">
+									・{title}
+								</li>
+							))}
+							{selected.size > selectedTitles.length && (
+								<li className="text-xs text-zinc-500">
+									… 他 {selected.size - selectedTitles.length} 件
+								</li>
+							)}
+						</ul>
+						<div className="flex justify-end gap-2">
+							<button
+								type="button"
+								onClick={() => setConfirming(false)}
+								className="px-4 py-2 text-sm bg-zinc-800 hover:bg-zinc-700 rounded"
+							>
+								キャンセル
+							</button>
+							<button
+								type="button"
+								onClick={confirmUnsubscribe}
+								className="px-4 py-2 text-sm bg-red-600 hover:bg-red-500 text-white rounded"
+							>
+								解除する
+							</button>
+						</div>
+					</div>
+				</div>
+			)}
 		</main>
 	);
 }

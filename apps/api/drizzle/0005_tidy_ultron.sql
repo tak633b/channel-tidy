@@ -1,0 +1,1 @@
+ALTER TABLE `subscriptions` ADD `subscription_id` text;

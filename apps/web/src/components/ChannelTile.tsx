@@ -8,6 +8,8 @@ interface ChannelTileProps {
 	reasons?: string[];
 	onDismiss?: () => void;
 	dismissLabel?: string;
+	selected?: boolean;
+	onToggleSelect?: () => void;
 }
 
 export function ChannelTile({
@@ -17,6 +19,8 @@ export function ChannelTile({
 	reasons,
 	onDismiss,
 	dismissLabel,
+	selected,
+	onToggleSelect,
 }: ChannelTileProps) {
 	const useTranslation =
 		!showOriginal &&
@@ -42,9 +46,26 @@ export function ChannelTile({
 			? `${channel.watchCountTotal}回視聴・最終 ${formatRelative(channel.lastWatchedAt)}`
 			: null;
 
+	const selectable = typeof onToggleSelect === "function";
+
 	return (
-		<article className="bg-zinc-900 rounded-lg p-4 border border-zinc-800 hover:border-zinc-700 transition-colors">
+		<article
+			className={`bg-zinc-900 rounded-lg p-4 border transition-colors ${
+				selected
+					? "border-blue-500 ring-1 ring-blue-500/40"
+					: "border-zinc-800 hover:border-zinc-700"
+			}`}
+		>
 			<header className="flex items-center gap-3 mb-3">
+				{selectable && (
+					<input
+						type="checkbox"
+						checked={!!selected}
+						onChange={onToggleSelect}
+						aria-label={`${channel.title} を選択`}
+						className="w-4 h-4 accent-blue-500 cursor-pointer"
+					/>
+				)}
 				{channel.thumbnailUrl ? (
 					<img
 						src={channel.thumbnailUrl}
