@@ -49,6 +49,7 @@ export interface RefreshResponse {
 
 export interface TranslateResponse {
 	ok: boolean;
+	cancelled?: boolean;
 	translated: number;
 	failed: number;
 	skipped: number;
@@ -154,9 +155,14 @@ export async function refreshRecentVideos(
 
 export async function translateDescriptions(
 	force = false,
+	signal?: AbortSignal,
 ): Promise<TranslateResponse> {
 	const url = `/api/me/subscriptions/translate-descriptions${force ? "?force=true" : ""}`;
-	const res = await fetch(url, { method: "POST", credentials: "include" });
+	const res = await fetch(url, {
+		method: "POST",
+		credentials: "include",
+		signal,
+	});
 	return jsonOrThrow<TranslateResponse>(res);
 }
 

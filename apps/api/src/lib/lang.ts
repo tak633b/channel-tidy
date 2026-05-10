@@ -36,11 +36,13 @@ export function detectLanguage(text: string): Lang {
 	return "unknown";
 }
 
-/** Run async fn over items with at most `concurrency` in-flight. Preserves output order. */
+/** Run async fn over items with at most `concurrency` in-flight. Preserves output order.
+ *  Optionally accepts an AbortSignal — aborted workers stop picking new items. */
 export async function runWithConcurrency<T, R>(
 	items: readonly T[],
 	concurrency: number,
 	fn: (item: T, index: number) => Promise<R>,
+	signal?: AbortSignal,
 ): Promise<R[]> {
 	const results: R[] = new Array(items.length);
 	let cursor = 0;
@@ -48,6 +50,7 @@ export async function runWithConcurrency<T, R>(
 		{ length: Math.min(concurrency, items.length) },
 		async () => {
 			while (true) {
+				if (signal?.aborted) break;
 				const idx = cursor++;
 				if (idx >= items.length) break;
 				const item = items[idx];

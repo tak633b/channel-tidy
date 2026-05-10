@@ -411,6 +411,8 @@ subscriptionsRouter.post(
 			return;
 		}
 		const force = req.query.force === "true";
+		const controller = new AbortController();
+		req.on("close", () => controller.abort());
 		try {
 			const rows = db
 				.select({
@@ -464,10 +466,13 @@ subscriptionsRouter.post(
 						});
 					}
 				},
+				controller.signal,
 			);
 
+			const cancelled = controller.signal.aborted;
 			res.json({
-				ok: true,
+				ok: !cancelled,
+				cancelled,
 				translated: toTranslate.length - failures.length,
 				failed: failures.length,
 				skipped: rows.length - toTranslate.length,
