@@ -144,6 +144,17 @@ export const suggestDismissals = sqliteTable(
 	(t) => [primaryKey({ columns: [t.userId, t.channelId] })],
 );
 
+export const userLlmSettings = sqliteTable("user_llm_settings", {
+	userId: text("user_id")
+		.primaryKey()
+		.references(() => users.id, { onDelete: "cascade" }),
+	provider: text("provider").notNull(),
+	model: text("model").notNull(),
+	baseUrl: text("base_url"),
+	encryptedApiKey: text("encrypted_api_key"),
+	updatedAt: integer("updated_at").notNull(),
+});
+
 export const translations = sqliteTable("translations", {
 	textHash: text("text_hash").primaryKey(),
 	sourceLang: text("source_lang").notNull(),
@@ -178,6 +189,7 @@ export const schema = {
 	suggestDismissals,
 	translations,
 	quotaLog,
+	userLlmSettings,
 } as const;
 
 // Silence "unused" warning for sql import (kept for future raw-SQL needs).

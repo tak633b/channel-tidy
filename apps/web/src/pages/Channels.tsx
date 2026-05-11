@@ -348,6 +348,12 @@ export default function Channels() {
 				>
 					視聴履歴インポート
 				</Link>
+				<Link
+					to="/settings/llm"
+					className="px-3 py-2 bg-zinc-800 hover:bg-zinc-700 text-sm rounded text-zinc-200"
+				>
+					LLM 設定
+				</Link>
 
 				<div className="ml-auto flex items-center gap-2">
 					<input

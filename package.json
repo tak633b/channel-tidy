@@ -14,7 +14,6 @@
 		"test": "pnpm -r run test",
 		"lint": "biome check",
 		"format": "biome format --write",
-		"omlx:check": "tsx scripts/omlx-check.ts",
 		"db:generate": "pnpm --filter @channel-tidy/api db:generate",
 		"db:migrate": "pnpm --filter @channel-tidy/api db:migrate"
 	},
