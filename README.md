@@ -166,4 +166,3 @@ MIT License（`LICENSE` を参照）。
 
 ---
 
-🤖 [Claude Code](https://claude.com/claude-code) と一緒に作った。Phase 0〜7 の各 PR + Opus 自己監査の経緯は git log を参照。
