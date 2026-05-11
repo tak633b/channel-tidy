@@ -37,7 +37,6 @@ suggestionsRouter.get("/", requireAuth, (req: AuthedRequest, res) => {
 			title: channels.title,
 			description: channels.description,
 			descriptionLang: channels.descriptionLang,
-			descriptionJa: channels.descriptionJa,
 			thumbnailUrl: channels.thumbnailUrl,
 			lastVideoAt: channels.lastVideoAt,
 			videoCount: channels.videoCount,

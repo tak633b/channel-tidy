@@ -3,7 +3,6 @@ import { formatCount, formatRelative } from "../lib/format";
 
 interface ChannelTileProps {
 	channel: ChannelWithVideos;
-	showOriginal: boolean;
 	score?: number;
 	reasons?: string[];
 	onDismiss?: () => void;
@@ -14,7 +13,6 @@ interface ChannelTileProps {
 
 export function ChannelTile({
 	channel,
-	showOriginal,
 	score,
 	reasons,
 	onDismiss,
@@ -22,24 +20,10 @@ export function ChannelTile({
 	selected,
 	onToggleSelect,
 }: ChannelTileProps) {
-	const useTranslation =
-		!showOriginal &&
-		channel.descriptionLang === "en" &&
-		typeof channel.descriptionJa === "string" &&
-		channel.descriptionJa.length > 0;
-	const description = useTranslation
-		? channel.descriptionJa
-		: (channel.description ?? "");
+	const description = channel.description ?? "";
 	const channelUrl = `https://www.youtube.com/channel/${channel.channelId}`;
 	const videos = channel.recentVideos.slice(0, 4);
-	const langBadge =
-		channel.descriptionLang === "en"
-			? channel.descriptionJa
-				? useTranslation
-					? "訳"
-					: "EN"
-				: "EN(未訳)"
-			: null;
+	const langBadge = channel.descriptionLang === "en" ? "EN" : null;
 
 	const watchInfo =
 		channel.watchCountTotal != null && channel.watchCountTotal > 0

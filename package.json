@@ -2,7 +2,7 @@
 	"name": "channel-tidy",
 	"version": "0.1.0",
 	"private": true,
-	"description": "YouTube subscription cleanup web app — tile view, omlx-powered EN→JA translation, Takeout-driven watch stats, bulk unsubscribe",
+	"description": "YouTube subscription cleanup web app — tile view, Takeout-driven watch stats, bulk unsubscribe",
 	"engines": {
 		"node": ">=22.0.0 <23.0.0",
 		"pnpm": ">=10.0.0"

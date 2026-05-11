@@ -10,7 +10,6 @@ import {
 	type SuggestionsResponse,
 } from "../lib/api";
 
-const SHOW_ORIGINAL_KEY = "channel-tidy:show-original";
 const QUOTA_PER_DELETE = 50;
 
 export default function Suggestions() {
@@ -23,13 +22,6 @@ export default function Suggestions() {
 	const [selected, setSelected] = useState<Set<string>>(new Set());
 	const [confirming, setConfirming] = useState(false);
 	const [lastUndone, setLastUndone] = useState<string[]>([]);
-	const [showOriginal] = useState<boolean>(() => {
-		try {
-			return localStorage.getItem(SHOW_ORIGINAL_KEY) === "true";
-		} catch {
-			return false;
-		}
-	});
 
 	useEffect(() => {
 		let cancelled = false;
@@ -282,7 +274,6 @@ export default function Suggestions() {
 						<ChannelTile
 							key={item.channel.channelId}
 							channel={item.channel}
-							showOriginal={showOriginal}
 							score={item.score}
 							reasons={item.reasons}
 							onDismiss={() => onDismiss(item.channel.channelId)}

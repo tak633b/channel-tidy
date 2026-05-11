@@ -8,10 +8,8 @@ import {
 	recentVideos,
 	subscriptions,
 } from "../db/schema";
-import { detectLanguage, runWithConcurrency } from "../lib/lang";
-import { sanitizeLlmError } from "../lib/llm";
+import { detectLanguage } from "../lib/lang";
 import { type AuthedRequest, requireAuth } from "../lib/session";
-import { translate } from "../lib/translate";
 import {
 	assertQuotaAvailable,
 	getClientForUser,
@@ -24,7 +22,6 @@ export const subscriptionsRouter = Router();
 
 const CHANNEL_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
 const VIDEOS_CACHE_TTL_MS = 6 * 60 * 60 * 1000;
-const TRANSLATE_CONCURRENCY = 3;
 const MAX_BULK = 50;
 
 subscriptionsRouter.get("/", requireAuth, (req: AuthedRequest, res) => {
@@ -39,7 +36,6 @@ subscriptionsRouter.get("/", requireAuth, (req: AuthedRequest, res) => {
 			title: channels.title,
 			description: channels.description,
 			descriptionLang: channels.descriptionLang,
-			descriptionJa: channels.descriptionJa,
 			thumbnailUrl: channels.thumbnailUrl,
 			lastVideoAt: channels.lastVideoAt,
 			videoCount: channels.videoCount,
@@ -398,94 +394,6 @@ subscriptionsRouter.post(
 			res
 				.status(500)
 				.json({ error: "refresh_recent_videos_failed", detail: msg });
-		}
-	},
-);
-
-subscriptionsRouter.post(
-	"/translate-descriptions",
-	requireAuth,
-	async (req: AuthedRequest, res) => {
-		const userId = req.userId;
-		if (!userId) {
-			res.status(401).json({ error: "unauthorized" });
-			return;
-		}
-		const force = req.query.force === "true";
-		const controller = new AbortController();
-		req.on("close", () => controller.abort());
-		try {
-			const rows = db
-				.select({
-					id: channels.id,
-					description: channels.description,
-					descriptionLang: channels.descriptionLang,
-					descriptionJa: channels.descriptionJa,
-				})
-				.from(subscriptions)
-				.innerJoin(channels, eq(subscriptions.channelId, channels.id))
-				.where(eq(subscriptions.userId, userId))
-				.all();
-
-			const toTranslate = rows.filter((r) => {
-				if (!r.description || r.description.trim().length === 0) return false;
-				if (r.descriptionLang !== "en") return false;
-				if (!force && r.descriptionJa) return false;
-				return true;
-			});
-
-			if (toTranslate.length === 0) {
-				res.json({
-					ok: true,
-					translated: 0,
-					failed: 0,
-					skipped: rows.length,
-					reason: "nothing_to_translate",
-				});
-				return;
-			}
-
-			const failures: Array<{ channelId: string; error: string }> = [];
-			await runWithConcurrency(
-				toTranslate,
-				TRANSLATE_CONCURRENCY,
-				async (ch) => {
-					if (!ch.description) return;
-					try {
-						const ja = await translate(
-							ch.description,
-							{ sourceLang: "en", targetLang: "ja" },
-							userId,
-						);
-						db.update(channels)
-							.set({ descriptionJa: ja })
-							.where(eq(channels.id, ch.id))
-							.run();
-					} catch (err) {
-						process.stderr.write(
-							`translate failed for ${ch.id}: ${err instanceof Error ? err.message : String(err)}\n`,
-						);
-						failures.push({
-							channelId: ch.id,
-							error: sanitizeLlmError(err),
-						});
-					}
-				},
-				controller.signal,
-			);
-
-			const cancelled = controller.signal.aborted;
-			res.json({
-				ok: !cancelled,
-				cancelled,
-				translated: toTranslate.length - failures.length,
-				failed: failures.length,
-				skipped: rows.length - toTranslate.length,
-				failures: failures.slice(0, 10),
-			});
-		} catch (err) {
-			const msg = err instanceof Error ? err.message : String(err);
-			res.status(500).json({ error: "translate_failed", detail: msg });
 		}
 	},
 );

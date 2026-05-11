@@ -13,11 +13,7 @@
 		"db:migrate": "tsx --env-file-if-exists=../../.env src/db/migrate.ts"
 	},
 	"dependencies": {
-		"@ai-sdk/anthropic": "^3.0.76",
-		"@ai-sdk/google": "^3.0.71",
-		"@ai-sdk/openai": "^3.0.63",
 		"@channel-tidy/shared": "workspace:*",
-		"ai": "^6.0.177",
 		"better-sqlite3": "^12.9.0",
 		"cookie-parser": "^1.4.7",
 		"drizzle-orm": "^0.45.2",

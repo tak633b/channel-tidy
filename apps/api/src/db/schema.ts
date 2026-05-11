@@ -1,6 +1,6 @@
 // Phase 1: real schema. users / oauth_tokens / sessions / channels /
-// subscriptions / quota_log. Phase 2+ will add recent_videos, watch_history,
-// channel_watch_stats, translations, suggest_dismissals.
+// subscriptions / quota_log. Phase 2+ adds recent_videos, watch_history,
+// channel_watch_stats, suggest_dismissals.
 
 import { sql } from "drizzle-orm";
 import {
@@ -53,7 +53,6 @@ export const channels = sqliteTable("channels", {
 	title: text("title").notNull(),
 	description: text("description"),
 	descriptionLang: text("description_lang"),
-	descriptionJa: text("description_ja"),
 	thumbnailUrl: text("thumbnail_url"),
 	uploadsPlaylistId: text("uploads_playlist_id"),
 	lastVideoAt: integer("last_video_at"),
@@ -144,26 +143,6 @@ export const suggestDismissals = sqliteTable(
 	(t) => [primaryKey({ columns: [t.userId, t.channelId] })],
 );
 
-export const userLlmSettings = sqliteTable("user_llm_settings", {
-	userId: text("user_id")
-		.primaryKey()
-		.references(() => users.id, { onDelete: "cascade" }),
-	provider: text("provider").notNull(),
-	model: text("model").notNull(),
-	baseUrl: text("base_url"),
-	encryptedApiKey: text("encrypted_api_key"),
-	updatedAt: integer("updated_at").notNull(),
-});
-
-export const translations = sqliteTable("translations", {
-	textHash: text("text_hash").primaryKey(),
-	sourceLang: text("source_lang").notNull(),
-	targetLang: text("target_lang").notNull(),
-	sourceText: text("source_text").notNull(),
-	translatedText: text("translated_text").notNull(),
-	createdAt: integer("created_at").notNull(),
-});
-
 export const quotaLog = sqliteTable(
 	"quota_log",
 	{
@@ -187,9 +166,7 @@ export const schema = {
 	watchHistory,
 	channelWatchStats,
 	suggestDismissals,
-	translations,
 	quotaLog,
-	userLlmSettings,
 } as const;
 
 // Silence "unused" warning for sql import (kept for future raw-SQL needs).

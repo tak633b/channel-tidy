@@ -12,7 +12,6 @@ import {
 	refreshChannels,
 	refreshRecentVideos,
 	syncSubscriptions,
-	translateDescriptions,
 } from "../lib/api";
 
 type SortBy = "oldest" | "newest" | "title" | "subscribed";
@@ -20,10 +19,8 @@ type BusyKey =
 	| "sync"
 	| "refresh-channels"
 	| "refresh-videos"
-	| "translate"
 	| "unsubscribe"
 	| "undo";
-const SHOW_ORIGINAL_KEY = "channel-tidy:show-original";
 const QUOTA_PER_DELETE = 50;
 
 export default function Channels() {
@@ -36,27 +33,9 @@ export default function Channels() {
 	const [info, setInfo] = useState<string | null>(null);
 	const [sortBy, setSortBy] = useState<SortBy>("oldest");
 	const [search, setSearch] = useState("");
-	const [showOriginal, setShowOriginal] = useState<boolean>(() => {
-		try {
-			return localStorage.getItem(SHOW_ORIGINAL_KEY) === "true";
-		} catch {
-			return false;
-		}
-	});
 	const [selected, setSelected] = useState<Set<string>>(new Set());
 	const [confirming, setConfirming] = useState(false);
 	const [lastUndone, setLastUndone] = useState<string[]>([]);
-	const [translateController, setTranslateController] =
-		useState<AbortController | null>(null);
-
-	useEffect(() => {
-		try {
-			localStorage.setItem(SHOW_ORIGINAL_KEY, showOriginal ? "true" : "false");
-		} catch {
-			// ignore
-		}
-	}, [showOriginal]);
-
 	useEffect(() => {
 		let cancelled = false;
 		(async () => {
@@ -188,17 +167,6 @@ export default function Channels() {
 		return copy;
 	}, [filtered, sortBy]);
 
-	const enUntranslatedCount = useMemo(
-		() =>
-			subs.filter(
-				(s) =>
-					s.descriptionLang === "en" &&
-					(s.description ?? "").trim().length > 0 &&
-					!s.descriptionJa,
-			).length,
-		[subs],
-	);
-
 	const selectedTitles = useMemo(
 		() =>
 			subs
@@ -277,65 +245,6 @@ export default function Channels() {
 				>
 					{busy === "refresh-videos" ? "取得中…" : "最新動画"}
 				</button>
-				{busy === "translate" && translateController ? (
-					<button
-						type="button"
-						onClick={() => translateController.abort()}
-						className="px-3 py-2 bg-amber-700 hover:bg-amber-600 text-sm rounded text-white"
-					>
-						翻訳キャンセル
-					</button>
-				) : (
-					<button
-						type="button"
-						onClick={async () => {
-							if (busy != null || enUntranslatedCount === 0) return;
-							const ctrl = new AbortController();
-							setTranslateController(ctrl);
-							setBusy("translate");
-							setError(null);
-							setInfo(null);
-							try {
-								const r = await translateDescriptions(false, ctrl.signal);
-								await reload();
-								if (r.cancelled) {
-									setInfo("翻訳をキャンセルしました");
-								} else {
-									setInfo(
-										`翻訳 ${r.translated} 件${r.failed ? `（${r.failed} 件失敗）` : ""}`,
-									);
-								}
-							} catch (err) {
-								if (err instanceof Error && err.name === "AbortError") {
-									setInfo("翻訳をキャンセルしました");
-								} else {
-									setError(err instanceof Error ? err.message : String(err));
-								}
-							} finally {
-								setBusy(null);
-								setTranslateController(null);
-							}
-						}}
-						disabled={busy != null || enUntranslatedCount === 0}
-						title={
-							enUntranslatedCount === 0
-								? "翻訳対象なし"
-								: `${enUntranslatedCount} 件の英語チャンネルを翻訳`
-						}
-						className="px-3 py-2 bg-zinc-800 hover:bg-zinc-700 disabled:opacity-50 text-sm rounded"
-					>
-						{`概要を翻訳${enUntranslatedCount > 0 ? `（${enUntranslatedCount}）` : ""}`}
-					</button>
-				)}
-				<label className="ml-2 flex items-center gap-2 text-xs text-zinc-400 cursor-pointer">
-					<input
-						type="checkbox"
-						checked={showOriginal}
-						onChange={(e) => setShowOriginal(e.target.checked)}
-						className="accent-blue-500"
-					/>
-					原文表示
-				</label>
 				<Link
 					to="/suggestions"
 					className="px-3 py-2 bg-amber-900/40 hover:bg-amber-900/60 text-sm rounded text-amber-200"
@@ -347,12 +256,6 @@ export default function Channels() {
 					className="px-3 py-2 bg-zinc-800 hover:bg-zinc-700 text-sm rounded text-zinc-200"
 				>
 					視聴履歴インポート
-				</Link>
-				<Link
-					to="/settings/llm"
-					className="px-3 py-2 bg-zinc-800 hover:bg-zinc-700 text-sm rounded text-zinc-200"
-				>
-					LLM 設定
 				</Link>
 
 				<div className="ml-auto flex items-center gap-2">
@@ -440,7 +343,6 @@ export default function Channels() {
 						<ChannelTile
 							key={ch.channelId}
 							channel={ch}
-							showOriginal={showOriginal}
 							selected={selected.has(ch.channelId)}
 							onToggleSelect={() => toggleSelect(ch.channelId)}
 						/>

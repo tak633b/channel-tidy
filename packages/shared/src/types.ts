@@ -31,7 +31,6 @@ export interface ChannelWithVideos {
 	title: string;
 	description: string | null;
 	descriptionLang: string | null;
-	descriptionJa: string | null;
 	thumbnailUrl: string | null;
 	lastVideoAt: number | null;
 	videoCount: number | null;
@@ -54,14 +53,6 @@ export interface RefreshResult {
 	ok: boolean;
 	updated: number;
 	skipped?: number;
-	reason?: string;
-}
-
-export interface TranslateResult {
-	ok: boolean;
-	translated: number;
-	failed: number;
-	skipped: number;
 	reason?: string;
 }
 

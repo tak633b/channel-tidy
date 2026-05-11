@@ -1,6 +1,5 @@
 // Pure language and concurrency utilities. No DB / no env / no fetch.
-// Kept separate from translate.ts so unit tests can import without triggering
-// db/client.ts module-level side effects (better-sqlite3 init).
+// Unit tests import this module without pulling in db/client (better-sqlite3).
 
 export type Lang = "ja" | "en" | "unknown";
 
