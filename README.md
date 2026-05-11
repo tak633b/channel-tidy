@@ -162,7 +162,7 @@ packages/shared/ # 共通の型定義
 
 ## ライセンス
 
-private プロジェクト（個人利用）。
+MIT License（`LICENSE` を参照）。
 
 ---
 
