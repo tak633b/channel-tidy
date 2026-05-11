@@ -1,109 +1,153 @@
 # channel-tidy
 
-YouTube 登録チャンネル整理ツール。タイル表示で全登録を見渡し、最近更新がない／あまり見ていないチャンネルをサジェストして、一括解除する。チャンネル概要は YouTube API で取得した原文を表示する。
+**登録している YouTube チャンネルを一覧で見て、見なくなったチャンネルをまとめて解除する**ためのツールです。  
+（中では Google の公式の仕組み経由でチャンネル情報を取得していますが、**利用時に意識する必要はありません**。）
 
-## 機能
+---
 
-- 🟢 **Google ログイン** — YouTube Data API v3 経由で自分の登録チャンネルを取得
-- 🟢 **タイル UI** — チャンネル概要 + 登録者数 + 最終更新 + 最新動画サムネ4枚（responsive grid 1→4列、ソート/検索付き）
-- 🟢 **Google Takeout インポート** — 視聴履歴 JSON を読み込んでチャンネル別の最終視聴日 / 視聴回数を反映
-- 🟢 **解除候補サジェスト** — 最終更新 / 視聴頻度 / 登録経過のスコアでランキング（視聴履歴なし時は staleness のみで graceful degrade）
-- 🟢 **一括解除 + Undo** — 最大 50 件/回、確認モーダル + quota 推定、画面内 Undo
+## 全体の流れ（イメージ）
 
-## スタック
+```mermaid
+flowchart LR
+  A[① Google側の<br/>初回設定] --> B[② PCに<br/>インストール]
+  B --> C[③ アプリ起動]
+  C --> D[④ Googleでログイン]
+  D --> E[⑤ チャンネルを見る・整理]
+  E --> F[任意: 視聴履歴を<br/>Takeoutで取り込み]
+  F --> G[解除候補を見て<br/>一括解除]
+```
+
+| 段階 | やること |
+|:---:|:---|
+| ① | 無料の [Google Cloud](https://console.cloud.google.com/) で、ログイン用の「鍵」（クライアント ID）を1回だけ作る（[詳しい手順はこちら](docs/oauth-setup.md)） |
+| ② | このリポジトリを PC に落とし、必要なソフト（Node / pnpm）を入れる |
+| ③④ | アプリを起動し、**いつもの Google アカウント**でログインする |
+| ⑤〜 | ブラウザ上でチャンネル一覧・おすすめ解除候補・一括解除を使う |
+
+---
+
+## こんなときに使えます
+
+- 登録チャンネルが増えすぎて、**どれが古い・見ていないか**を把握したい
+- **まとめて登録解除**したい（あとから取り消しも可能）
+- **いつ頃そのチャンネルを見たか**を参考にしたい（※後述の Takeout 手順で取り込み）
+
+---
+
+## はじめる（3ステップ）
+
+### ステップ 1 — 事前に入れておくもの
+
+| もの | バージョンの目安 |
+|:---|:---|
+| [Node.js](https://nodejs.org/) | **22.x**（LTS を選ぶと安心です） |
+| [pnpm](https://pnpm.io/installation) | **10 以上** |
+| Google アカウント | 普段 YouTube で使っているもの |
+
+### ステップ 2 — プロジェクトを起動できる状態にする
+
+ターミナルで次を順に実行します。
+
+```bash
+git clone https://github.com/tak633b/channel-tidy.git
+cd channel-tidy
+pnpm install
+cp .env.example .env
+```
+
+`.env` をメモ帳などで開き、**次の4つを必ず埋める**（Google Cloud での発行手順は [docs/oauth-setup.md](docs/oauth-setup.md) に番号付きでまとめています）。
+
+| 変数名 | 何を入れるか（ざっくり） |
+|:---|:---|
+| `GOOGLE_CLIENT_ID` | Google Cloud で発行した「クライアント ID」 |
+| `GOOGLE_CLIENT_SECRET` | 同じく「クライアント シークレット」 |
+| `SESSION_SECRET` | 32文字以上のランダムな文字列（例: `openssl rand -hex 32` の出力） |
+| `TOKEN_ENCRYPTION_KEY` | 上と同様にランダム（別の値にする） |
+
+続けてデータベースを用意して起動します。
+
+```bash
+pnpm db:migrate
+pnpm dev
+```
+
+### ステップ 3 — ブラウザで開く
+
+1. ブラウザで **http://localhost:5173** を開く  
+2. **Google でログイン**（初回は Google の許可画面が出ます）  
+3. チャンネル一覧 **/channels** に進めればセットアップ完了です。
+
+---
+
+## アプリの使い方（画面の操作だけ）
+
+1. **チャンネル一覧** … タイルで登録チャンネルを表示。並べ替え・検索ができます。  
+2. **（任意）視聴履歴の取り込み** … メニューから **インポート**へ。Google Takeout から落とした `watch-history.json` をアップロードすると、「いつ見たか」が分かりやすくなります。  
+3. **解除候補** … **おすすめ解除**のような画面で、あまり見ていないチャンネルが上に来ます。複数選んで一括解除できます（**取り消し**もあります）。
+
+<details>
+<summary>※ 技術的な補足（知らなくてOK）</summary>
+
+- チャンネル一覧などは、Google が公式に提供している **YouTube 用のデータ取得の仕組み**（開発者向けには YouTube Data API と呼ばれます）を使っています。利用者が API 名を覚える必要はありません。
+- 視聴履歴は YouTube の画面から直接は取れないため、**Google Takeout の JSON** から取り込む方式です（手順は画面内・または [docs/oauth-setup.md](docs/oauth-setup.md) 周辺の説明を参照）。
+- 1日に取得できる量には上限があります。大量操作時はエラーになることがあります（開発者向けの詳細は下記「制約・注意」）。
+
+</details>
+
+---
+
+## 機能一覧
+
+| | 内容 |
+|:---:|:---|
+| ログイン | Google アカウントでサインイン（自分の登録チャンネルだけ表示） |
+| タイル表示 | 概要・登録者数・最終更新・最新動画のサムネなどを一覧表示 |
+| Takeout 連携 | 視聴履歴 JSON を読み込み、チャンネルごとの視聴傾向に反映 |
+| 解除候補 | 更新の古さ・視聴頻度などをもとにランキング表示 |
+| 一括解除 | 複数チャンネルをまとめて解除（確認のあと実行・取り消し可） |
+
+---
+
+## 開発者向け
+
+### スタック
 
 | 層 | 技術 |
 |---|---|
 | Frontend | Vite 6 + React 19 + TypeScript + TailwindCSS v4 + react-router-dom |
 | Backend | Express 5 + TypeScript + Drizzle ORM + better-sqlite3 |
-| Auth | Google OAuth 2.0（自前ハンドラ）+ AES-256-GCM トークン暗号化 + DB-backed signed cookie session |
-| Lint/Format | Biome 2 / Test: Vitest 4 / CI: GitHub Actions |
-| Package | pnpm 10 workspace（apps/web, apps/api, packages/shared） |
+| Auth | Google OAuth 2.0 + トークン暗号化 + DB セッション |
+| Lint / Test | Biome 2 / Vitest 4 / GitHub Actions |
 
-## 必要環境
-
-- Node.js **22.x**（better-sqlite3 / engines pin）
-- pnpm **10+**
-- Google Cloud OAuth クライアント（手順は [docs/oauth-setup.md](docs/oauth-setup.md)）
-
-## セットアップ
+### よく使うコマンド
 
 ```bash
-git clone https://github.com/tak633b/channel-tidy.git
-cd channel-tidy
-pnpm install        # better-sqlite3 + esbuild の build script 自動許可（package.json の pnpm.onlyBuiltDependencies）
-cp .env.example .env
-```
-
-`.env` を編集（必須項目）:
-
-```
-GOOGLE_CLIENT_ID=<Cloud Console で取得>
-GOOGLE_CLIENT_SECRET=<同>
-SESSION_SECRET=<openssl rand -hex 32>
-TOKEN_ENCRYPTION_KEY=<openssl rand -hex 32>
-```
-
-DB 初期化 + 起動:
-
-```bash
-pnpm db:migrate     # 10テーブル作成（apps/api/data/app.db）
-pnpm dev            # web (5173) + api (3001) 同時起動
-```
-
-ブラウザで http://localhost:5173 → Google ログイン → /channels に着地。
-
-## 使い方
-
-1. **登録同期** — YouTube から登録一覧取得（quota 5/200ch）
-2. **チャンネル詳細** — 各チャンネルの概要・登録者数・uploads playlist を populate（quota 4/200ch、24h cache）
-3. **最新動画** — 各チャンネルの最新5動画取得 → タイルにサムネ表示（quota 200/200ch、6h cache）
-4. **視聴履歴インポート** — `/import` で Google Takeout の `watch-history.json` をアップロード
-5. **解除候補** — `/suggestions` でスコア順ランキング、複数選択 → 一括解除 → Undo
-
-## 開発
-
-```bash
-pnpm dev          # web + api watch
-pnpm typecheck    # tsc --noEmit (3 workspaces)
+pnpm dev          # web + api 同時ウォッチ
+pnpm typecheck
 pnpm test         # vitest（API 中心）
-pnpm lint         # biome check
-pnpm format       # biome format --write
-pnpm build        # web + api production build
-pnpm db:generate  # drizzle migration 生成（schema 変更後）
+pnpm lint
+pnpm format
+pnpm build
+pnpm db:generate  # schema 変更後にマイグレーション生成
 pnpm db:migrate   # マイグレーション適用
 ```
 
-CI: `.github/workflows/ci.yml` で push/PR ごとに lint + typecheck + test + db:generate + build を実行（Node 22 / pnpm 10）。
-
-## アーキテクチャ
+### ディレクトリ構成（ざっくり）
 
 ```
 apps/
-├── web/          # Vite + React フロント
-│   └── src/
-│       ├── pages/         # Login / Channels / Suggestions / Import
-│       ├── components/    # ChannelTile（再利用可、optional score/onDismiss/selected）
-│       └── lib/api.ts     # fetch wrapper + 207 Multi-Status 対応
-└── api/          # Express + TS
-    ├── src/
-    │   ├── routes/        # auth / me / subscriptions / suggestions / import
-    │   ├── lib/           # crypto / session / youtube / lang / suggestions / watchStats
-    │   ├── parsers/       # takeout JSON
-    │   └── db/            # Drizzle schema + client + migrate
-    └── drizzle/           # auto-generated migrations
-packages/
-└── shared/       # 共通型（ChannelWithVideos, RecentVideo, SuggestionItem 等）
+├── web/          # ブラウザ用画面（Login / Channels / Suggestions / Import）
+└── api/          # サーバー（認証・YouTube 連携・DB）
+packages/shared/ # 共通の型定義
 ```
 
-DB スキーマ: 10テーブル（users / oauth_tokens / sessions / channels / subscriptions / recent_videos / watch_history / channel_watch_stats / suggest_dismissals / quota_log）。multi-tenant 設計、すべて `user_id` でスコープ。
+### 制約・注意
 
-## 制約・注意
+- Google 側は **テスト公開**想定の手順です（テストユーザーに自分の Gmail を登録）。本番公開には別途 Google の審査が必要な場合があります。
+- **視聴履歴**は Takeout の **JSON** のみ対応（HTML 形式は未対応）。
+- データは **自分の PC 上の SQLite**（`apps/api/data/app.db`）に保存されます。
 
-- **OAuth Testing モード**で運用（テストユーザー≤100名）。`youtube.force-ssl` は Sensitive scope のため、本番公開には Google による検証申請が必要（数週間〜数か月）
-- **YouTube API quota** 1日 10,000 units。`subscriptions.delete` は 50 units/件なので 1セッションで最大 50ch（実装上のキャップ）。事前 `assertQuotaAvailable` でガード、超過なら 429
-- **視聴履歴**は YouTube Data API では取れない（2016 廃止）→ Google Takeout JSON 経由のみ。HTML 形式は未対応（Takeout で「JSON」を選択）
-- **データは全部ローカル SQLite**（`apps/api/data/app.db`）。OAuth リフレッシュトークンは AES-256-GCM 暗号化保管
+---
 
 ## ライセンス
 
