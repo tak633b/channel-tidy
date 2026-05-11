@@ -9,6 +9,7 @@ import {
 	subscriptions,
 } from "../db/schema";
 import { detectLanguage, runWithConcurrency } from "../lib/lang";
+import { sanitizeLlmError } from "../lib/llm";
 import { type AuthedRequest, requireAuth } from "../lib/session";
 import { translate } from "../lib/translate";
 import {
@@ -451,18 +452,22 @@ subscriptionsRouter.post(
 				async (ch) => {
 					if (!ch.description) return;
 					try {
-						const ja = await translate(ch.description, {
-							sourceLang: "en",
-							targetLang: "ja",
-						});
+						const ja = await translate(
+							ch.description,
+							{ sourceLang: "en", targetLang: "ja" },
+							userId,
+						);
 						db.update(channels)
 							.set({ descriptionJa: ja })
 							.where(eq(channels.id, ch.id))
 							.run();
 					} catch (err) {
+						process.stderr.write(
+							`translate failed for ${ch.id}: ${err instanceof Error ? err.message : String(err)}\n`,
+						);
 						failures.push({
 							channelId: ch.id,
-							error: err instanceof Error ? err.message : String(err),
+							error: sanitizeLlmError(err),
 						});
 					}
 				},

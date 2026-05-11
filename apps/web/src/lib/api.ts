@@ -224,6 +224,96 @@ export async function bulkResubscribe(
 	return jsonAcceptingMultiStatus<BulkResubscribeResponse>(res);
 }
 
+// --- LLM settings ---
+
+export type LLMProvider =
+	| "omlx"
+	| "ollama"
+	| "lmstudio"
+	| "openai"
+	| "anthropic"
+	| "google"
+	| "openrouter";
+
+export const LLM_PROVIDERS: readonly LLMProvider[] = [
+	"omlx",
+	"ollama",
+	"lmstudio",
+	"openai",
+	"anthropic",
+	"google",
+	"openrouter",
+] as const;
+
+export interface LLMSettingsConfigured {
+	configured: true;
+	provider: LLMProvider;
+	model: string;
+	baseUrl: string | null;
+	hasApiKey: boolean;
+	defaultBaseUrl: string | null;
+	needsApiKey: boolean;
+}
+
+export interface LLMSettingsNotConfigured {
+	configured: false;
+}
+
+export type LLMSettingsResponse =
+	| LLMSettingsConfigured
+	| LLMSettingsNotConfigured;
+
+export interface LLMSettingsPutBody {
+	provider: LLMProvider;
+	model: string;
+	baseUrl?: string | null;
+	apiKey?: string | null;
+}
+
+export interface LLMTestResponse {
+	ok: true;
+	sample: string;
+	provider: LLMProvider;
+	model: string;
+}
+
+export async function fetchLlmSettings(): Promise<LLMSettingsResponse> {
+	const res = await fetch("/api/me/llm-settings", { credentials: "include" });
+	return jsonOrThrow<LLMSettingsResponse>(res);
+}
+
+export async function saveLlmSettings(
+	body: LLMSettingsPutBody,
+): Promise<LLMSettingsResponse> {
+	const res = await fetch("/api/me/llm-settings", {
+		method: "PUT",
+		credentials: "include",
+		headers: { "Content-Type": "application/json" },
+		body: JSON.stringify(body),
+	});
+	return jsonOrThrow<LLMSettingsResponse>(res);
+}
+
+export async function deleteLlmSettings(): Promise<void> {
+	const res = await fetch("/api/me/llm-settings", {
+		method: "DELETE",
+		credentials: "include",
+	});
+	await jsonOrThrow(res);
+}
+
+export async function testLlmSettings(
+	body?: LLMSettingsPutBody,
+): Promise<LLMTestResponse> {
+	const res = await fetch("/api/me/llm-settings/test", {
+		method: "POST",
+		credentials: "include",
+		headers: { "Content-Type": "application/json" },
+		body: body ? JSON.stringify(body) : "{}",
+	});
+	return jsonOrThrow<LLMTestResponse>(res);
+}
+
 export async function logout(): Promise<void> {
 	await fetch("/auth/logout", { method: "POST", credentials: "include" });
 }
