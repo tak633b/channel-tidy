@@ -14,7 +14,7 @@
 		"@channel-tidy/shared": "workspace:*",
 		"react": "^19.2.0",
 		"react-dom": "^19.2.0",
-		"react-router-dom": "^7.1.5"
+		"react-router-dom": "^7.15.1"
 	},
 	"devDependencies": {
 		"@tailwindcss/vite": "^4.1.0",
